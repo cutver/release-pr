@@ -1,6 +1,6 @@
 {
   "name": "@cutver/release-pr",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Zero-dependency GitHub Action driving rolling Release PRs over Cutver's two-phase --json contract",
   "type": "module",

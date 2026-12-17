@@ -1,3 +1,12 @@
+## v1.0.1 — 2026-12-17
+
+### 🐛 Fixes
+- **phase-b**: configure git identity before annotated tag creation ([55ab717](https://github.com/cutver/release-pr/commit/55ab717e2131cc576271801a1796698aa8af5cb3)) by @Row0902
+
+### 👥 Contributors
+@Row0902
+
+[Compare v1.0.0...v1.0.1](https://github.com/cutver/release-pr/compare/v1.0.0...v1.0.1)
 ## v1.0.0 — 2026-12-17
 
 ### ✨ Features
