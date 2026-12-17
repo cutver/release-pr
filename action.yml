@@ -1,0 +1,95 @@
+name: "Cutver Release PR"
+description: "Open and update rolling Release PRs on push and publish via `cutver release publish` on merge"
+author: "cutver"
+
+branding:
+  icon: "git-pull-request"
+  color: "green"
+
+inputs:
+  token:
+    description: "GitHub token with contents:write and pull-requests:write permissions"
+    required: false
+    default: ${{ github.token }}
+  mode:
+    description: 'Execution mode: "auto" (detect merged Release PR -> publish, else prepare), "prepare" (Phase A only), or "publish" (Phase B only)'
+    required: false
+    default: "auto"
+  base-branch:
+    description: "Target release branch (defaults to GITHUB_REF_NAME or main)"
+    required: false
+    default: ""
+  channel:
+    description: 'Optional prerelease channel: "", "alpha", "beta", "rc", or "stable"'
+    required: false
+    default: ""
+  bump:
+    description: 'SemVer level to request: "auto", "patch", "minor", or "major"'
+    required: false
+    default: "auto"
+  branch-prefix:
+    description: "Rolling Release PR branch prefix (produces <prefix>-<base> or <prefix>-<base>-<channel>)"
+    required: false
+    default: "cutver/release"
+  label:
+    description: "Label applied to open Release PRs (created automatically if missing)"
+    required: false
+    default: "cutver:release"
+  pr-title-prefix:
+    description: "Prefix used for the Release PR title"
+    required: false
+    default: "chore(release):"
+  seed-release-notes:
+    description: 'When "true" and [release_notes] is configured, seed .github/releases/<tag>.md from `cutver release plan --json` if missing while preserving human edits'
+    required: false
+    default: "true"
+  skip-preflight:
+    description: "Comma-separated preflight step names passed as --skip-preflight during Phase A"
+    required: false
+    default: ""
+  require-gate:
+    description: "Comma-separated gate names passed as --require-gate during Phase B `cutver release publish`"
+    required: false
+    default: ""
+  cutver-bin:
+    description: "Path or executable name for the installed cutver CLI (installed via cutver/setup)"
+    required: false
+    default: "cutver"
+  working-directory:
+    description: "Path to the target Git repository root"
+    required: false
+    default: "."
+  git-user-name:
+    description: "Git author/committer name for Release PR commits"
+    required: false
+    default: "cutver-release[bot]"
+  git-user-email:
+    description: "Git author/committer email for Release PR commits"
+    required: false
+    default: "cutver-release[bot]@users.noreply.github.com"
+  dry-run:
+    description: 'Simulate Phase A or Phase B without pushing branches, creating PRs, or tagging'
+    required: false
+    default: "false"
+
+outputs:
+  phase:
+    description: 'Executed phase: "prepare", "publish", or "noop"'
+  pr-number:
+    description: "Release PR number created, updated, or merged"
+  pr-url:
+    description: "HTML URL of the Release PR"
+  pr-branch:
+    description: "Rolling Release PR branch name"
+  released:
+    description: 'Whether Phase B published a release ("true" or "false")'
+  version:
+    description: "Target or published SemVer version"
+  tag:
+    description: "Target or published Git tag (e.g. v2.2.0)"
+  commit:
+    description: "Release commit SHA"
+
+runs:
+  using: "node24"
+  main: "src/index.mjs"

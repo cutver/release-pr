@@ -1,0 +1,60 @@
+// Zero-dependency GitHub Actions runtime I/O (inputs, outputs, annotations, summary).
+
+import fs from "node:fs";
+import crypto from "node:crypto";
+
+export function getInput(name, fallback = "", env = process.env) {
+  const key = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
+  const raw = env[key];
+  if (raw === undefined || raw === "") {
+    return fallback;
+  }
+  return raw.trim();
+}
+
+export function getBoolInput(name, fallback = false, env = process.env) {
+  const raw = getInput(name, "", env);
+  if (!raw) return fallback;
+  const lower = raw.toLowerCase();
+  if (lower === "true") return true;
+  if (lower === "false") return false;
+  throw new Error(`Input '${name}' must be 'true' or 'false', got '${raw}'`);
+}
+
+export function getCsvInput(name, env = process.env) {
+  const raw = getInput(name, "", env);
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export function setOutput(name, value, env = process.env) {
+  const text = value === undefined || value === null ? "" : String(value);
+  const outputPath = env.GITHUB_OUTPUT;
+  if (!outputPath) return;
+  const delimiter = `ghadelimiter_${crypto.randomBytes(8).toString("hex")}`;
+  const payload = `${name}<<${delimiter}\n${text}\n${delimiter}\n`;
+  fs.appendFileSync(outputPath, payload, "utf8");
+}
+
+export function info(message) {
+  process.stdout.write(`${message}\n`);
+}
+
+export function notice(message) {
+  process.stdout.write(`::notice::${escapeAnnotation(message)}\n`);
+}
+
+export function warning(message) {
+  process.stdout.write(`::warning::${escapeAnnotation(message)}\n`);
+}
+
+export function error(message) {
+  process.stderr.write(`::error::${escapeAnnotation(message)}\n`);
+}
+
+function escapeAnnotation(value) {
+  return String(value).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+}
