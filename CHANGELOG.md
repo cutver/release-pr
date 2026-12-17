@@ -1,0 +1,19 @@
+## v1.0.0 — 2026-12-17
+
+### ✨ Features
+- implement zero-dependency Release PR action over Cutver two-phase contract ([085a46b](https://github.com/cutver/release-pr/commit/085a46bfb1a431aaca35041304f207c731e87ec3)) by @Row0902
+
+### 🐛 Fixes
+- **release**: skip --check-changelog before first CHANGELOG.md exists ([de71220](https://github.com/cutver/release-pr/commit/de71220b34d33a88c4cbfa3f70a0150f89762745)) by @Row0902
+
+### 📚 Documentation
+- add Cutver-grade README facade, docs pages, and contract tests ([df5ca2c](https://github.com/cutver/release-pr/commit/df5ca2c3ddfd498a9cfda883549f7a79e41f6112)) by @Row0902
+
+### 🛠️ Maintenance
+- **release**: configure Cutver manual dispatch release workflow ([c09e35f](https://github.com/cutver/release-pr/commit/c09e35f2abf8d49b701a4773862b5d3025a393c9)) by @Row0902
+
+### 🌱 First-time contributors
+@Row0902
+
+### 👥 Contributors
+@Row0902
