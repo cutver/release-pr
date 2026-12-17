@@ -71,6 +71,28 @@ export function createCutverDriver({ binary = "cutver", root }) {
     throw decodeError(stderr, exitCode, args);
   }
 
+  function execText(args) {
+    const fullArgs = ["--root", root, "--no-ci", ...args];
+    const res = spawnSync(binary, fullArgs, {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    if (res.error) {
+      throw new CutverError({
+        code: "spawn",
+        exitCode: 1,
+        message: `Failed to execute '${binary}': ${res.error.message}`,
+      });
+    }
+    const exitCode = res.status ?? 1;
+    const stdout = (res.stdout ?? "").trim();
+    const stderr = (res.stderr ?? "").trim();
+    if (exitCode === 0) {
+      return stdout;
+    }
+    throw decodeError(stderr, exitCode, args);
+  }
+
   return {
     plan({ level = "auto", channel = "", skipPreflight = [] } = {}) {
       const args = ["release", "plan", level];
@@ -89,18 +111,19 @@ export function createCutverDriver({ binary = "cutver", root }) {
       return execJson(args).data;
     },
 
-    publish({ tag, commit, notesFile = null, requireGates = [], dryRun = false } = {}) {
+    publish({ tag, commit, notesFile = null, requireGates = [], resume = false, dryRun = false } = {}) {
       const args = ["release", "publish", "--tag", tag];
       if (commit) args.push("--commit", commit);
       if (notesFile) args.push("--notes-file", notesFile);
       for (const gate of requireGates) args.push("--require-gate", gate);
+      if (resume) args.push("--resume");
       if (dryRun) args.push("--dry-run");
       args.push("--json");
       return execJson(args).data;
     },
 
     changelogLatest() {
-      return execJson(["changelog", "latest", "--json"]).data;
+      return execText(["changelog", "latest"]);
     },
   };
 }

@@ -47,6 +47,11 @@ export async function runPhaseB({
     runGit(root, ["config", "user.email", gitUserEmail]);
   }
 
+  const tagTarget = runGit(root, ["rev-parse", "-q", "--verify", `refs/tags/${tag}^{commit}`], {
+    allowFailure: true,
+  });
+  const resume = tagTarget.status === 0 && tagTarget.stdout === commitSha;
+
   const { notesFile, cleanup } = resolvePublishNotesFile(root, tag, cutver);
   let result;
   try {
@@ -55,6 +60,7 @@ export async function runPhaseB({
       commit: commitSha,
       notesFile,
       requireGates,
+      resume,
       dryRun,
     });
   } finally {
@@ -92,14 +98,14 @@ function resolvePublishNotesFile(root, tag, cutver) {
     return { notesFile: candidate, cleanup() {} };
   }
 
-  // In `--json` mode `cutver release publish` forbids `--notes-file -`, so fallback notes are
-  // written to a temp file outside the repository (keeping the clean-tree guard happy).
+  // In `--json` mode `cutver release publish` forbids `--notes-file -`, so rendered changelog
+  // notes are written to a temp file outside the repository (keeping the clean-tree guard happy).
   try {
-    const ctx = cutver.changelogLatest();
-    if (typeof ctx?.notes === "string" && ctx.notes.trim().length > 0) {
+    const rendered = cutver.changelogLatest();
+    if (typeof rendered === "string" && rendered.trim().length > 0) {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "cutver-pr-notes-"));
       const tmpFile = path.join(tmpDir, `${tag}.md`);
-      fs.writeFileSync(tmpFile, ctx.notes, "utf8");
+      fs.writeFileSync(tmpFile, `${rendered.trimEnd()}\n`, "utf8");
       return {
         notesFile: tmpFile,
         cleanup() {

@@ -277,6 +277,20 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     assert.equal(published.tag, "v1.3.0");
     assert.equal(runGit(fixture.work, ["tag", "--list", "v1.3.0"]).stdout, "v1.3.0");
     assert.equal(runGit(fixture.remote, ["tag", "--list", "v1.3.0"]).stdout, "v1.3.0");
+
+    // 6. Verify changelogLatest() renders plain markdown notes (repos without [release_notes])
+    //    and re-running Phase B on an already-tagged commit resumes cleanly via `--resume`.
+    const rendered = cutver.changelogLatest();
+    assert.ok(rendered.includes("add status"), `expected rendered changelog entry, got: ${rendered}`);
+    const resumed = await runPhaseB({
+      root: fixture.work,
+      commitSha: mergedSha,
+      mergedPr: detected.pr,
+      marker: detected.marker,
+      cutver,
+    });
+    assert.equal(resumed.phase, "publish");
+    assert.equal(resumed.tag, "v1.3.0");
   } finally {
     fixture.cleanup();
   }
