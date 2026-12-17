@@ -54,6 +54,8 @@ export async function run(env = process.env) {
         mergedPr: merged.pr,
         marker: merged.marker,
         requireGates,
+        gitUserName,
+        gitUserEmail,
         dryRun,
         cutver,
         log: gha,

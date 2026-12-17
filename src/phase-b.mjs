@@ -29,6 +29,8 @@ export async function runPhaseB({
   mergedPr,
   marker,
   requireGates = [],
+  gitUserName = "cutver-release[bot]",
+  gitUserEmail = "cutver-release[bot]@users.noreply.github.com",
   dryRun = false,
   cutver,
   log = { info() {}, notice() {} },
@@ -38,6 +40,11 @@ export async function runPhaseB({
     throw new Error(
       `Merged Release PR #${mergedPr?.number ?? "?"} carries neither a cutver-release-pr marker nor a recognizable tag in its title`,
     );
+  }
+
+  if (!dryRun) {
+    runGit(root, ["config", "user.name", gitUserName]);
+    runGit(root, ["config", "user.email", gitUserEmail]);
   }
 
   const { notesFile, cleanup } = resolvePublishNotesFile(root, tag, cutver);

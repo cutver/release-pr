@@ -254,13 +254,24 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     });
     assert.ok(detected, "Phase B must recognize merged Release PR");
 
+    // Unset local git identity to simulate a fresh GitHub Actions runner entering Phase B directly.
+    runGit(fixture.work, ["config", "--unset", "user.name"], { allowFailure: true });
+    runGit(fixture.work, ["config", "--unset", "user.email"], { allowFailure: true });
+
     const published = await runPhaseB({
       root: fixture.work,
       commitSha: mergedSha,
       mergedPr: detected.pr,
       marker: detected.marker,
+      gitUserName: "cutver-release[bot]",
+      gitUserEmail: "cutver-release[bot]@users.noreply.github.com",
       cutver,
     });
+    assert.equal(runGit(fixture.work, ["config", "--local", "user.name"]).stdout, "cutver-release[bot]");
+    assert.equal(
+      runGit(fixture.work, ["config", "--local", "user.email"]).stdout,
+      "cutver-release[bot]@users.noreply.github.com",
+    );
     assert.equal(published.phase, "publish");
     assert.equal(published.released, true);
     assert.equal(published.tag, "v1.3.0");

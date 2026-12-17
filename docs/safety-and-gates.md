@@ -22,6 +22,11 @@ permissions:
   checks or pushing the release tag must trigger a downstream publish workflow. Unlike direct
   `workflow_dispatch` releases, Phase A never pushes to `main`, so the App does **not** need a branch
   protection push bypass on `main`.
+- **Omit `[skip ci]` from `[git] commit_message`**: do not include `[skip ci]` in `cutver.toml`'s
+  `[git] commit_message` when using `cutver/release-pr`. GitHub copies commit subjects into squash-merge
+  bodies, which causes GitHub Actions to skip the `on: push` event that triggers Phase B on merge. Use
+  `commit_message = "chore(release): v{{ version }}"` instead — `mode: auto` cleanly handles merged
+  Release PRs and exits `noop` on tag-aligned commits.
 
 ---
 
