@@ -13,7 +13,9 @@ two-phase `schemaVersion: 1` `--json` contract. Open and update one Release PR o
 edit release notes in place on the PR branch, and publish cleanly on merge with zero forge logic inside `cutver`.
 
 [![CI](https://github.com/cutver/release-pr/actions/workflows/ci.yml/badge.svg)](https://github.com/cutver/release-pr/actions/workflows/ci.yml)
+[![Release](https://github.com/cutver/release-pr/actions/workflows/release.yml/badge.svg)](https://github.com/cutver/release-pr/actions/workflows/release.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/cutver/release-pr?logo=github&color=blue&style=flat-square)](https://github.com/cutver/release-pr/releases)
+[![released with: cutver](https://img.shields.io/badge/released%20with-cutver-0969da?style=flat-square&logo=git&logoColor=white)](https://github.com/cutver/cutver)
 [![Runtime: Node 24](https://img.shields.io/badge/runtime-Node%2024%20(zero%20deps)-339933?style=flat-square&logo=node.js&logoColor=white)](action.yml)
 [![Cutver Contract: v1](https://img.shields.io/badge/cutver%20contract-schemaVersion%201-0969da?style=flat-square)](https://github.com/cutver/cutver/blob/main/docs/internals/machine-contract.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
