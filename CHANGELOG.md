@@ -1,3 +1,12 @@
+## v1.0.2 — 2026-12-17
+
+### 🐛 Fixes
+- **phase-b**: render markdown via changelog latest and auto-resume existing tag ([25a5b4f](https://github.com/cutver/release-pr/commit/25a5b4f5a8530384772b648901bdbfcc715014f3)) by @Row0902
+
+### 👥 Contributors
+@Row0902
+
+[Compare v1.0.1...v1.0.2](https://github.com/cutver/release-pr/compare/v1.0.1...v1.0.2)
 ## v1.0.1 — 2026-12-17
 
 ### 🐛 Fixes
