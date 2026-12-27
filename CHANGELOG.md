@@ -1,3 +1,12 @@
+## v1.1.0 — 2026-12-27
+
+### ✨ Features
+- **release-pr**: migrate to strict TypeScript, resolve #1-#3, and add Cutver 2.3.0 promote and PR label lifecycle in [#4](https://github.com/cutver/release-pr/pull/4) ([c1491e3](https://github.com/cutver/release-pr/commit/c1491e3c9f0f869cf99565d94cc7b3a96e989b92)) by @Row0902
+
+### 👥 Contributors
+@Row0902
+
+[Compare v1.0.2...v1.1.0](https://github.com/cutver/release-pr/compare/v1.0.2...v1.1.0)
 ## v1.0.2 — 2026-12-17
 
 ### 🐛 Fixes
