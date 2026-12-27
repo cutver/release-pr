@@ -41,8 +41,8 @@ env = ["GITHUB_TOKEN", "GITHUB_REPOSITORY"]
 
 [plugins.github-publish]
 runtime = "wasm"
-source = "github-publish-0.2.1.wasm"
-hash = "0a38c934200f833a35cae3a53c03c403566f42f4abc58a744a7b2d8a09874a9b"
+source = "github-publish-0.3.0.wasm"
+hash = "8ef68626d5fd2684f7960a3fcae9dc33d582f21c53f327f1b3dd34bf81d28ed0"
 capabilities = ["lifecycle.v1"]
 events = ["on_pre_bump", "on_post_release"]
 

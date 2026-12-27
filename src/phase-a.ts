@@ -247,8 +247,10 @@ export async function runPhaseA({
   const previousNotesRelPath = previousTag ? detectReleaseNotesPath(root, previousTag) : null;
 
   const startHead = runGit(root, ["rev-parse", "HEAD"]).stdout;
-  runGit(root, ["config", "user.name", gitUserName]);
-  runGit(root, ["config", "user.email", gitUserEmail]);
+  if (!dryRun) {
+    runGit(root, ["config", "user.name", gitUserName]);
+    runGit(root, ["config", "user.email", gitUserEmail]);
+  }
 
   const hasRemoteBranch =
     runGit(root, ["fetch", "origin", `refs/heads/${branch}:refs/remotes/origin/${branch}`], {

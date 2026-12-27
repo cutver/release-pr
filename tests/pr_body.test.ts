@@ -54,9 +54,9 @@ test("default Release PR body keeps required section ordering and anti-slop pros
   const actionLineIndex = body.indexOf("Merge this PR to publish `v1.3.0` (`1.2.0` -> `1.3.0`, `minor`) from `main`.");
   const warningIndex = body.indexOf("> [!WARNING]");
   const summaryIndex = body.indexOf("| Floating tag | `v1` |");
-  const filesIndex = body.indexOf("### Files updated");
-  const phaseBIndex = body.indexOf("### On merge (Phase B)");
-  const notesIndex = body.indexOf("### Release notes");
+  const filesIndex = body.indexOf("## Files updated");
+  const phaseBIndex = body.indexOf("## On merge (Phase B)");
+  const notesIndex = body.indexOf("## Release notes");
   const footerIndex = body.indexOf("<summary>How this PR works and recovery</summary>");
 
   assert.ok(leadIndex > 0, "missing lead heading");
@@ -82,6 +82,7 @@ test("default Release PR body keeps required section ordering and anti-slop pros
   assert.match(body, /<details open>/);
   assert.match(body, /1 entry/);
   assert.match(body, /cutver release publish --resume --tag v1\.3\.0 --commit <merge_sha>/);
+  assert.ok(!body.includes("##### "), "PR body must not emit H5 headings");
   assert.ok(!body.includes("[Unreleased]"), "trailing ## [Unreleased] must be stripped");
 });
 
@@ -108,14 +109,14 @@ test("default Release PR body omits all empty optional sections", () => {
   assert.ok(!body.includes("> [!WARNING]"), "omit warning when there are no blockers");
   assert.ok(!body.includes("Floating tag"), "omit floating tag row when unset");
   assert.ok(!body.includes("Base commit"), "omit base commit row when unset");
-  assert.ok(!body.includes("#### Preflight"), "omit empty preflight table");
-  assert.ok(!body.includes("#### Publish steps"), "omit empty publish steps");
-  assert.ok(!body.includes("#### Artifacts"), "omit empty artifacts table");
-  assert.ok(!body.includes("#### Gates"), "omit empty gates table");
-  assert.ok(!body.includes("#### Preconditions"), "omit empty needs table");
+  assert.ok(!body.includes("### Preflight"), "omit empty preflight table");
+  assert.ok(!body.includes("### Publish steps"), "omit empty publish steps");
+  assert.ok(!body.includes("### Artifacts"), "omit empty artifacts table");
+  assert.ok(!body.includes("### Gates"), "omit empty gates table");
+  assert.ok(!body.includes("### Preconditions"), "omit empty needs table");
   assert.ok(!body.includes("../edit/"), "omit edit link when notesPath is null");
-  assert.match(body, /### On merge \(Phase B\)/);
-  assert.match(body, /### Release notes/);
+  assert.match(body, /## On merge \(Phase B\)/);
+  assert.match(body, /## Release notes/);
 });
 
 test("notes sanitization strips trailing Unreleased, demotes headings, and collapses > 20 entries", () => {
@@ -142,8 +143,8 @@ test("notes sanitization strips trailing Unreleased, demotes headings, and colla
   assert.ok(stripped.endsWith("- @alice"));
 
   const demoted = demoteHeadingsForPreview(stripped);
-  assert.match(demoted, /^#### \[0\.2\.0\] - 2026-12-27/m);
-  assert.match(demoted, /^##### Features/m);
+  assert.match(demoted, /^### \[0\.2\.0\] - 2026-12-27/m);
+  assert.match(demoted, /^#### Features/m);
   assert.match(demoted, /^## Keep heading inside code fence$/m);
   assert.equal(countChangelogEntries(stripped), 22);
 
@@ -151,11 +152,11 @@ test("notes sanitization strips trailing Unreleased, demotes headings, and colla
     plan: makeFullPlan({ notes: raw }),
     branch: "cutver/release-main",
   });
-  const notesSection = body.slice(body.indexOf("### Release notes"), body.indexOf("<summary>How this PR works"));
+  const notesSection = body.slice(body.indexOf("## Release notes"), body.indexOf("<summary>How this PR works"));
   assert.match(notesSection, /<details>\n<summary>Changelog preview \(22 entries\)<\/summary>/);
   assert.ok(!notesSection.includes("<details open>"), "must collapse changelog above 20 entries");
-  assert.ok(!/^### /m.test(notesSection.replace("### Release notes", "")), "no H3 inside Release notes");
-  assert.ok(!/^## /m.test(notesSection.replace("## Keep heading inside code fence", "")), "no H2 inside Release notes");
+  assert.ok(!notesSection.includes("##### "), "no H5 inside Release notes");
+  assert.ok(!/^## /m.test(notesSection.replace("## Release notes", "").replace("## Keep heading inside code fence", "")), "no nested H2 inside Release notes");
 });
 
 test("gates table renders HTTP(S) run URLs as clickable links and keeps other values inline", () => {
