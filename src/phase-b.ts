@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { readReleaseNotesDir } from "#cutver-config";
+import { readReleaseNotesDir, readTagPrefix } from "#cutver-config";
 import { runGit } from "#cutver";
 import { parseMarker, rollingBranchName } from "#pr-body";
 import type {
@@ -32,6 +32,20 @@ export interface MergedReleasePrMatch {
   readonly marker: ReleasePrMarker | null;
 }
 
+function isMatchingReleasePr(
+  pr: GitHubPullRequest,
+  expectedBranch: string,
+  label: string,
+): MergedReleasePrMatch | null {
+  const marker = parseMarker(pr.body);
+  if (marker) {
+    return marker.branch === expectedBranch ? { pr, marker } : null;
+  }
+  const hasLabel = Array.isArray(pr.labels) && pr.labels.some((item) => item?.name === label);
+  const matchesBranch = pr.head?.ref === expectedBranch;
+  return matchesBranch && hasLabel ? { pr, marker: null } : null;
+}
+
 export async function findMergedReleasePr({
   github,
   commitSha,
@@ -44,12 +58,8 @@ export async function findMergedReleasePr({
   const prs = await github.findMergedPrsForCommit(commitSha);
   for (const pr of prs) {
     if (pr.base?.ref && pr.base.ref !== baseBranch) continue;
-    const marker = parseMarker(pr.body);
-    const hasLabel = Array.isArray(pr.labels) && pr.labels.some((item) => item?.name === label);
-    const matchesBranch = pr.head?.ref === expectedBranch;
-    if (marker || (matchesBranch && hasLabel)) {
-      return { pr, marker };
-    }
+    const match = isMatchingReleasePr(pr, expectedBranch, label);
+    if (match) return match;
   }
   return null;
 }
@@ -67,10 +77,23 @@ export interface PhaseBOptions {
   readonly log?: ActionLogger;
 }
 
-function extractTagFromTitle(title: string | undefined): string | null {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractTagFromTitle(title: string | undefined, tagPrefix: string): string | null {
   if (!title) return null;
-  const match = /\b(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b/.exec(title);
+  const escapedPrefix = escapeRegex(tagPrefix);
+  const pattern = new RegExp(`(?:^|\\s)(${escapedPrefix}\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?)(?=\\s|$)`);
+  const match = pattern.exec(title);
   return match?.[1] ?? null;
+}
+
+function stripTagPrefix(tag: string, tagPrefix: string): string {
+  if (tagPrefix && tag.startsWith(tagPrefix)) {
+    return tag.slice(tagPrefix.length);
+  }
+  return tag;
 }
 
 function resolvePublishNotesFile(
@@ -115,7 +138,8 @@ export async function runPhaseB({
   cutver,
   log = SILENT_LOGGER,
 }: PhaseBOptions): Promise<ActionOutcome> {
-  const tag = marker?.tag || extractTagFromTitle(mergedPr.title);
+  const tagPrefix = readTagPrefix(root);
+  const tag = marker?.tag || extractTagFromTitle(mergedPr.title, tagPrefix);
   if (!tag) {
     throw new Error(
       `Merged Release PR #${mergedPr.number} carries neither a cutver-release-pr marker nor a recognizable tag in its title`,
@@ -146,11 +170,12 @@ export async function runPhaseB({
       : `Published release ${result.tag ?? tag} at ${result.commit ?? commitSha}.`,
   );
 
+  const resolvedTag = result.tag ?? tag;
   return {
     phase: "publish",
     released: !dryRun,
-    version: tag.replace(/^v/, ""),
-    tag: result.tag ?? tag,
+    version: result.version ?? stripTagPrefix(resolvedTag, tagPrefix),
+    tag: resolvedTag,
     commit: result.commit ?? commitSha,
     prNumber: mergedPr.number ? String(mergedPr.number) : "",
     prUrl: mergedPr.html_url ?? "",

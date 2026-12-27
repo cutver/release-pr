@@ -7,6 +7,27 @@ interface RequestOptions {
   readonly allow422?: boolean;
 }
 
+const PR_CREATION_FORBIDDEN_SNIPPET = "GitHub Actions is not permitted to create or approve pull requests";
+const PR_CREATION_REMEDIATION =
+  'Action required: enable "Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests", or pass a GitHub App installation token via the `token` input when downstream workflows also need to trigger.';
+
+function isPullRequestCreationForbidden(method: string, apiPath: string, status: number, body: string): boolean {
+  return (
+    method === "POST" &&
+    apiPath.endsWith("/pulls") &&
+    status === 403 &&
+    body.includes(PR_CREATION_FORBIDDEN_SNIPPET)
+  );
+}
+
+function formatGitHubApiError(method: string, apiPath: string, status: number, body: string): string {
+  const baseMessage = `GitHub API ${method} ${apiPath} failed (${status}): ${body}`;
+  if (!isPullRequestCreationForbidden(method, apiPath, status, body)) {
+    return baseMessage;
+  }
+  return `${baseMessage}\n${PR_CREATION_REMEDIATION}`;
+}
+
 export interface CreateGitHubClientOptions {
   readonly token: string;
   readonly repository: string;
@@ -50,7 +71,7 @@ export function createGitHubClient({
     if (response.status === 422 && options.allow422) return null;
     if (!response.ok) {
       const text = await response.text();
-      throw new Error(`GitHub API ${method} ${apiPath} failed (${response.status}): ${text}`);
+      throw new Error(formatGitHubApiError(method, apiPath, response.status, text));
     }
     if (response.status === 204) return null;
     return (await response.json()) as T;
