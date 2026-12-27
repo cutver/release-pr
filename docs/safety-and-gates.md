@@ -16,8 +16,9 @@ permissions:
 ```
 
 - **Default `GITHUB_TOKEN`**: sufficient to push the rolling branch, open/update the Release PR, and
-  push the release tag on merge — **unless** downstream workflows must trigger on that PR or tag, or
-  tag protection rules restrict `GITHUB_TOKEN`.
+  push the release tag on merge — **unless** downstream workflows must trigger on that PR or tag,
+  tag protection rules restrict `GITHUB_TOKEN`, or PR creation is blocked by repository policy
+  (enable `Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests`, or pass a GitHub App installation token in `token`).
 - **GitHub App installation token**: required when opening/updating the Release PR must trigger CI
   checks or pushing the release tag must trigger a downstream publish workflow. Unlike direct
   `workflow_dispatch` releases, Phase A never pushes to `main`, so the App does **not** need a branch

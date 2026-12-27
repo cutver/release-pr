@@ -16,6 +16,7 @@ Complete reference for every input and output declared in [`action.yml`](../acti
 | `branch-prefix` | `cutver/release` | Prefix for the rolling Release PR branch (`<prefix>-<base>` or `<prefix>-<base>-<channel>`). |
 | `label` | `cutver:release` | Label applied to newly opened Release PRs (created automatically if absent). |
 | `pr-title-prefix` | `chore(release):` | Prefix for the Release PR title (`<prefix> <tag>`). |
+| `pr-body-template` | `""` | Optional path to a custom Release PR body template (auto-discovers `.github/templates/cutver/RELEASE_PR.md` when unset; fails loudly if an explicit path is missing). |
 | `seed-release-notes` | `true` | When `true` and `[release_notes]` is configured in `cutver.toml`, seeds `.github/releases/<tag>.md` from `plan.notes` if missing while preserving human edits. |
 | `skip-preflight` | `""` | Comma-separated `[preflight]` step names forwarded as `--skip-preflight <name>` during Phase A. |
 | `require-gate` | `""` | Comma-separated `[gates]` names forwarded as `--require-gate <name>` during Phase B `cutver release publish`. |
@@ -36,7 +37,7 @@ Complete reference for every input and output declared in [`action.yml`](../acti
 | `pr-url` | URL or `""` | HTML URL of the Release PR. |
 | `pr-branch` | Branch name or `""` | Rolling Release PR branch name (`cutver/release-<base>`). |
 | `released` | `true` or `false` | `true` only when Phase B published a release (`dry-run: false`). |
-| `version` | SemVer string or `""` | Target or published SemVer version (without `v` prefix). |
+| `version` | SemVer string or `""` | Target or published SemVer version (prefers `result.version` or strips `[git] tag_prefix` from `cutver.toml`, default `v`). |
 | `tag` | Tag string or `""` | Target or published Git tag (for example `v2.2.0`). |
 | `commit` | Full SHA or `""` | Release commit SHA prepared in Phase A or published in Phase B. |
 
@@ -44,10 +45,10 @@ Complete reference for every input and output declared in [`action.yml`](../acti
 
 ## Local Verification
 
-Run the end-to-end test suite locally against any compiled `cutver` binary (`v2.2.0` or newer):
+Run the full check suite locally against any compiled `cutver` binary (`v2.2.0` or newer):
 
 ```bash
-CUTVER_BIN=/path/to/cutver npm test
+CUTVER_BIN=/path/to/cutver pnpm run check
 ```
 
 The suite spins up a real Git repository with a local bare remote and a local mock GitHub HTTP API

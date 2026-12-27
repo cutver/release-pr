@@ -20,6 +20,7 @@ interface ActionConfig {
   readonly branchPrefix: string;
   readonly label: string;
   readonly prTitlePrefix: string;
+  readonly prBodyTemplate: string;
   readonly seedReleaseNotes: boolean;
   readonly skipPreflight: readonly string[];
   readonly requireGates: readonly string[];
@@ -52,6 +53,7 @@ function readActionConfig(env: EnvMap): ActionConfig {
     branchPrefix: gha.getInput("branch-prefix", "cutver/release", env),
     label: gha.getInput("label", "cutver:release", env),
     prTitlePrefix: gha.getInput("pr-title-prefix", "chore(release):", env),
+    prBodyTemplate: gha.getInput("pr-body-template", "", env),
     seedReleaseNotes: gha.getBoolInput("seed-release-notes", true, env),
     skipPreflight: gha.getCsvInput("skip-preflight", env),
     requireGates: gha.getCsvInput("require-gate", env),
@@ -128,6 +130,7 @@ async function resolveOutcome(
     branchPrefix: config.branchPrefix,
     label: config.label,
     prTitlePrefix: config.prTitlePrefix,
+    prBodyTemplate: config.prBodyTemplate,
     seedReleaseNotes: config.seedReleaseNotes,
     skipPreflight: config.skipPreflight,
     gitUserName: config.gitUserName,

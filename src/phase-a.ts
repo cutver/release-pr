@@ -6,6 +6,7 @@ import path from "node:path";
 import { readReleaseNotesDir } from "#cutver-config";
 import { runGit } from "#cutver";
 import { parseMarker, renderPrBody, renderPrTitle, rollingBranchName } from "#pr-body";
+import { stripTrailingUnreleased } from "#pr-notes";
 import type { ActionLogger, ActionOutcome, CutverDriver, GitHubClient, GitHubPullRequest, ReleasePlan } from "#types";
 
 const SILENT_LOGGER: ActionLogger = { info() {}, notice() {}, warning() {} };
@@ -18,6 +19,7 @@ export interface PhaseAOptions {
   readonly branchPrefix?: string;
   readonly label?: string;
   readonly prTitlePrefix?: string;
+  readonly prBodyTemplate?: string;
   readonly seedReleaseNotes?: boolean;
   readonly skipPreflight?: readonly string[];
   readonly gitUserName?: string;
@@ -93,7 +95,8 @@ function preserveOrSeedNotes({
 
   const candidates = [notesRelPath, previousNotesRelPath].filter((item): item is string => Boolean(item));
   const preserved = hasRemoteBranch ? readRemotePreservedNotes(root, branch, candidates) : null;
-  const content = preserved ?? `${(planNotes || `## ${tag}\n`).trimEnd()}\n`;
+  const sanitizedPlanNotes = stripTrailingUnreleased(planNotes);
+  const content = preserved ?? `${(sanitizedPlanNotes || `## ${tag}\n`).trimEnd()}\n`;
 
   fs.mkdirSync(path.dirname(absPath), { recursive: true });
   fs.writeFileSync(absPath, content, "utf8");
@@ -169,6 +172,7 @@ export async function runPhaseA({
   branchPrefix = "cutver/release",
   label = "cutver:release",
   prTitlePrefix = "chore(release):",
+  prBodyTemplate = "",
   seedReleaseNotes = true,
   skipPreflight = [],
   gitUserName = "cutver-release[bot]",
@@ -232,6 +236,8 @@ export async function runPhaseA({
     plan,
     branch,
     notesPath: resolveNotesPathForBody(root, seededNotesPath, notesRelPath),
+    root,
+    templatePath: prBodyTemplate,
   });
 
   if (dryRun) {

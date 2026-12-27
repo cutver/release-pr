@@ -39,6 +39,10 @@ inputs:
     description: "Prefix used for the Release PR title"
     required: false
     default: "chore(release):"
+  pr-body-template:
+    description: "Optional path to a custom Release PR body template (auto-discovers .github/templates/cutver/RELEASE_PR.md when unset)"
+    required: false
+    default: ""
   seed-release-notes:
     description: 'When "true" and [release_notes] is configured, seed .github/releases/<tag>.md from `cutver release plan --json` if missing while preserving human edits'
     required: false

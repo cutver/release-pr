@@ -104,13 +104,14 @@ function decodeError(stderr: string, exitCode: number, args: readonly string[]):
 }
 
 function invokeCutver(
+  spawnFn: typeof spawnSync,
   binary: string,
   root: string,
   args: readonly string[],
   stdinText: string | null = null,
 ): GitCommandResult {
   const fullArgs = ["--root", root, "--no-ci", ...args];
-  const result = spawnSync(binary, fullArgs, {
+  const result = spawnFn(binary, fullArgs, {
     encoding: "utf8",
     ...(stdinText !== null ? { input: stdinText } : {}),
     stdio: [stdinText === null ? "ignore" : "pipe", "pipe", "pipe"],
@@ -132,15 +133,17 @@ function invokeCutver(
 export function createCutverDriver(options: {
   readonly binary?: string;
   readonly root: string;
+  readonly spawnFn?: typeof spawnSync;
 }): CutverDriver {
   const binary = options.binary ?? "cutver";
+  const spawnFn = options.spawnFn ?? spawnSync;
   const { root } = options;
 
   function execJson<T extends { readonly schemaVersion?: number }>(
     args: readonly string[],
     execOptions: ExecJsonOptions = {},
   ): { readonly exitCode: number; readonly data: T } {
-    const res = invokeCutver(binary, root, args, execOptions.stdinText ?? null);
+    const res = invokeCutver(spawnFn, binary, root, args, execOptions.stdinText ?? null);
     const isAcceptedExit = res.status === 0 || (execOptions.acceptExit2 === true && res.status === 2);
     if (!isAcceptedExit) {
       throw decodeError(res.stderr, res.status, args);
@@ -149,7 +152,7 @@ export function createCutverDriver(options: {
   }
 
   function execText(args: readonly string[]): string {
-    const res = invokeCutver(binary, root, args);
+    const res = invokeCutver(spawnFn, binary, root, args);
     if (res.status !== 0) {
       throw decodeError(res.stderr, res.status, args);
     }

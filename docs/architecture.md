@@ -39,9 +39,9 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 - **No direct pushes to `base-branch`:** Phase A cuts the release commit locally on the checked-out
   `base-branch` (satisfying `[git] require_branch`), pushes `HEAD:refs/heads/<rolling-branch>` with
   `--force-with-lease`, and immediately resets the local checkout back to `startHead`.
-- **Metadata marker:** The PR body embeds an HTML comment (`<!-- cutver-release-pr:v1 {...} -->`)
-  recording `{ version, tag, branch, channel }` so Phase A can carry forward notes across version
-  escalations and Phase B can identify merged Release PRs deterministically even if the PR title was edited.
+- **Metadata marker:** Line 1 of the PR body embeds an HTML comment (`<!-- cutver-release-pr:v1 tag=<tag> branch=<branch> -->`)
+  so Phase A can carry forward notes across version escalations and Phase B can match merged Release PRs strictly to
+  their rolling branch even if the PR title was edited. Custom templates preserve this marker automatically.
 
 ---
 
@@ -56,6 +56,8 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 | [`src/cutver-config.ts`](../src/cutver-config.ts) | Read-only scanner for `[release_notes].dir` and `[git].tag_prefix` in `cutver.toml`. |
 | [`src/cutver.ts`](../src/cutver.ts) | Subprocess wrapper for `cutver --json --no-ci` and `git`, surfacing structured Cutver errors verbatim. |
 | [`src/github.ts`](../src/github.ts) | Zero-dependency Node 24 `fetch` client for GitHub REST PR, label, and commit-PR endpoints. |
+| [`src/pr-notes.ts`](../src/pr-notes.ts) | Trailing `## [Unreleased]` stripping, heading demotion, and changelog entry counting. |
+| [`src/pr-template.ts`](../src/pr-template.ts) | Custom template loader (`pr-body-template` / auto-discovery) and marker-safe renderer. |
 | [`src/pr-body.ts`](../src/pr-body.ts) | Rolling branch naming, HTML metadata marker codec, and Release PR body renderer. |
 | [`src/gha.ts`](../src/gha.ts) | Minimal GitHub Actions input, output (`GITHUB_OUTPUT`), and log annotation helpers. |
 | [`src/types.ts`](../src/types.ts) | Strict TypeScript domain types for Cutver's `schemaVersion: 1` contract and GitHub ports. |

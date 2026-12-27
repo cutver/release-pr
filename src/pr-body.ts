@@ -1,8 +1,11 @@
 // Deterministic Release PR marker, title, and body rendering from `cutver release plan --json`.
 
-import type { ReleasePlan, ReleasePrMarker } from "#types";
+import { sanitizeNotesForPrPreview } from "#pr-notes";
+import { renderCustomTemplate, resolveCustomTemplate } from "#pr-template";
+import type { PlanArtifact, PlanGate, PlanNeed, PlanPhase, PlanPreflightStep, ReleasePlan, ReleasePrMarker } from "#types";
 
 const MARKER_PATTERN = /<!--\s*cutver-release-pr:v1\s+tag=([^\s]+)\s+branch=([^\s]+)\s*-->/;
+const COLLAPSE_ENTRY_THRESHOLD = 20;
 
 export function rollingBranchName(options: {
   readonly prefix?: string;
@@ -33,11 +36,220 @@ export function parseMarker(body: string | null | undefined): ReleasePrMarker | 
   return { tag: match[1], branch: match[2] };
 }
 
+function encodePathSegments(relPath: string): string {
+  return relPath
+    .split("/")
+    .map((segment) => encodeURIComponent(segment))
+    .join("/");
+}
+
+function renderWarningSection(blockerMessage: string | null, blockers: readonly string[]): string {
+  const items = [
+    ...(blockerMessage ? blockerMessage.split(/\r?\n/).filter(Boolean) : []),
+    ...blockers.map((blocker) => `- ${blocker}`),
+  ];
+  if (items.length === 0) return "";
+  return [
+    "> [!WARNING]",
+    "> **Action required before this release can cut:**",
+    ">",
+    ...items.map((line) => `> ${line}`),
+  ].join("\n");
+}
+
+function renderSummaryTable(plan: ReleasePlan, baseBranch: string, branch: string): string {
+  const rows: string[] = [
+    `| Version | \`${plan.current_version}\` -> \`${plan.next_version}\` |`,
+    `| Tag | \`${plan.tag}\` |`,
+  ];
+  if (plan.floating_tag) rows.push(`| Floating tag | \`${plan.floating_tag}\` |`);
+  rows.push(`| Target branch | \`${baseBranch}\` |`);
+  rows.push(`| Rolling branch | \`${branch}\` |`);
+  if (plan.commit) rows.push(`| Base commit | \`${plan.commit}\` |`);
+  return ["| Field | Value |", "| :--- | :--- |", ...rows].join("\n");
+}
+
+function renderFilesUpdatedSection(plan: ReleasePlan): string {
+  const rows: string[] = [];
+  for (const manifest of plan.manifests ?? []) {
+    rows.push(`| \`${manifest.path}\` | \`${manifest.from}\` -> \`${manifest.to}\` |`);
+  }
+  if (plan.changelog) {
+    rows.push(`| \`${plan.changelog.path}\` | Prepend \`${plan.changelog.prepends}\` |`);
+  }
+  if (rows.length === 0) return "";
+  return ["### Files updated", "", "| File | Change |", "| :--- | :--- |", ...rows].join("\n");
+}
+
+function renderPreflightTable(steps: readonly PlanPreflightStep[]): string {
+  if (steps.length === 0) return "";
+  return [
+    "#### Preflight",
+    "",
+    "| Step | Command | Status |",
+    "| :--- | :--- | :--- |",
+    ...steps.map((step) => `| \`${step.name}\` | \`${step.command}\` | \`${step.skipped ? "skipped" : "enabled"}\` |`),
+  ].join("\n");
+}
+
+function renderPublishSteps(phases: readonly PlanPhase[]): string {
+  const publishPhase = phases.find((phase) => phase.name === "publish");
+  const steps = (publishPhase?.steps ?? []).filter((step) => !/^push branch\b/.test(step));
+  if (steps.length === 0) return "";
+  return ["#### Publish steps", "", ...steps.map((step) => `- ${step}`)].join("\n");
+}
+
+function renderArtifactsTable(artifacts: readonly PlanArtifact[]): string {
+  if (artifacts.length === 0) return "";
+  return [
+    "#### Artifacts",
+    "",
+    "| Glob | At least | Matched | Description |",
+    "| :--- | :--- | :--- | :--- |",
+    ...artifacts.map(
+      (artifact) =>
+        `| \`${artifact.glob}\` | \`${artifact.at_least}\` | \`${artifact.matched}\` | ${artifact.description ?? ""} |`,
+    ),
+  ].join("\n");
+}
+
+function renderGatesTable(gates: readonly PlanGate[]): string {
+  if (gates.length === 0) return "";
+  return [
+    "#### Gates",
+    "",
+    "| Gate | Conclusion | Verified at | Run |",
+    "| :--- | :--- | :--- | :--- |",
+    ...gates.map(
+      (gate) =>
+        `| \`${gate.name}\` | \`${gate.conclusion ?? "pending"}\` | \`${gate.verified_at ?? "-"}\` | \`${gate.run ?? "-"}\` |`,
+    ),
+  ].join("\n");
+}
+
+function renderNeedsTable(needs: readonly PlanNeed[]): string {
+  if (needs.length === 0) return "";
+  return [
+    "#### Preconditions (`[needs]`)",
+    "",
+    "| Phase | Kind | Name | Status |",
+    "| :--- | :--- | :--- | :--- |",
+    ...needs.map((need) => `| \`${need.phase}\` | \`${need.kind}\` | \`${need.name}\` | \`${need.status}\` |`),
+  ].join("\n");
+}
+
+function renderPhaseBSection(plan: ReleasePlan): string {
+  const header = `### On merge (Phase B)\n\nMerging this PR runs \`cutver release publish --tag ${plan.tag}\`.`;
+  const subsections = [
+    renderPreflightTable(plan.preflight ?? []),
+    renderPublishSteps(plan.phases ?? []),
+    renderArtifactsTable(plan.artifacts ?? []),
+    renderGatesTable(plan.gates ?? []),
+    renderNeedsTable(plan.needs ?? []),
+  ].filter(Boolean);
+  return [header, ...subsections].join("\n\n");
+}
+
+function formatPreviewSummary(entryCount: number): string {
+  if (entryCount === 1) return "Changelog preview (1 entry)";
+  if (entryCount > 1) return `Changelog preview (${entryCount} entries)`;
+  return "Changelog preview";
+}
+
+function renderReleaseNotesSection(
+  plan: ReleasePlan,
+  baseBranch: string,
+  branch: string,
+  notesPath: string | null,
+): string {
+  const preview = sanitizeNotesForPrPreview(plan.notes);
+  if (!notesPath && !preview.text) return "";
+
+  const parts = ["### Release notes"];
+  if (notesPath) {
+    const editUrl = `../edit/${encodePathSegments(branch)}/${encodePathSegments(notesPath)}`;
+    parts.push(
+      `Edit [\`${notesPath}\`](${editUrl}) on \`${branch}\` before merging. Subsequent pushes to \`${baseBranch}\` preserve your edits.`,
+    );
+  }
+  if (preview.text) {
+    const openAttr = preview.entryCount > COLLAPSE_ENTRY_THRESHOLD ? "" : " open";
+    const summary = formatPreviewSummary(preview.entryCount);
+    parts.push(`<details${openAttr}>\n<summary>${summary}</summary>\n\n${preview.text}\n\n</details>`);
+  }
+  return parts.join("\n\n");
+}
+
+function renderRecoveryFooter(tag: string, baseBranch: string, branch: string): string {
+  return [
+    "<details>",
+    "<summary>How this PR works and recovery</summary>",
+    "",
+    `This rolling PR tracks branch \`${branch}\`. New pushes to \`${baseBranch}\` update this same PR across version escalations while preserving edits to the release notes file.`,
+    "",
+    "If publishing fails after the tag is created, recover with:",
+    "",
+    "```bash",
+    `cutver release publish --resume --tag ${tag} --commit <merge_sha>`,
+    "```",
+    "",
+    "</details>",
+  ].join("\n");
+}
+
+interface TemplateContext {
+  readonly plan: ReleasePlan;
+  readonly baseBranch: string;
+  readonly branch: string;
+  readonly notesPath: string | null;
+  readonly blockerMessage: string | null;
+  readonly warningSection: string;
+  readonly summaryTable: string;
+  readonly filesUpdatedSection: string;
+  readonly phaseBSection: string;
+  readonly releaseNotesSection: string;
+  readonly recoveryFooter: string;
+}
+
+function buildTemplateVariables(ctx: TemplateContext): Record<string, string> {
+  const { plan } = ctx;
+  const preview = sanitizeNotesForPrPreview(plan.notes);
+  return {
+    current_version: plan.current_version,
+    next_version: plan.next_version,
+    level: plan.level,
+    tag: plan.tag,
+    floating_tag: plan.floating_tag ?? "",
+    branch: ctx.baseBranch,
+    commit: plan.commit ?? "",
+    manifests: (plan.manifests ?? []).map((m) => `- \`${m.path}\`: \`${m.from}\` -> \`${m.to}\``).join("\n"),
+    changelog: plan.changelog ? `${plan.changelog.path} (${plan.changelog.prepends})` : "",
+    notes: preview.text,
+    preflight: (plan.preflight ?? []).map((s) => `- \`${s.name}\`: \`${s.command}\``).join("\n"),
+    phases: (plan.phases ?? []).map((p) => `- \`${p.name}\`: ${p.steps.join(", ")}`).join("\n"),
+    artifacts: (plan.artifacts ?? []).map((a) => `- \`${a.glob}\` (${a.matched}/${a.at_least})`).join("\n"),
+    gates: (plan.gates ?? []).map((g) => `- \`${g.name}\`: \`${g.conclusion ?? "pending"}\``).join("\n"),
+    needs: (plan.needs ?? []).map((n) => `- \`${n.phase}\` \`${n.kind}\` \`${n.name}\`: \`${n.status}\``).join("\n"),
+    blockers: (plan.blockers ?? []).map((b) => `- ${b}`).join("\n"),
+    prBranch: ctx.branch,
+    notesPath: ctx.notesPath ?? "",
+    blockerMessage: ctx.blockerMessage ?? "",
+    warning_section: ctx.warningSection,
+    summary_table: ctx.summaryTable,
+    files_updated_section: ctx.filesUpdatedSection,
+    phase_b_section: ctx.phaseBSection,
+    release_notes_section: ctx.releaseNotesSection,
+    recovery_footer: ctx.recoveryFooter,
+  };
+}
+
 export interface RenderPrBodyOptions {
   readonly plan: ReleasePlan;
   readonly branch: string;
   readonly notesPath?: string | null;
   readonly blockerMessage?: string | null;
+  readonly root?: string | null;
+  readonly templatePath?: string;
 }
 
 export function renderPrBody({
@@ -45,63 +257,49 @@ export function renderPrBody({
   branch,
   notesPath = null,
   blockerMessage = null,
+  root = null,
+  templatePath = "",
 }: RenderPrBodyOptions): string {
-  const lines = [
-    buildMarker({ tag: plan.tag, branch }),
-    `## Release \`${plan.tag}\``,
-    "",
-    `Prepared automatically by \`cutver/release-pr\` from \`${plan.current_version}\` to \`${plan.next_version}\` (\`${plan.level}\`). Merging this PR triggers Phase B (\`cutver release publish --tag ${plan.tag}\`).`,
-    "",
-  ];
+  const baseBranch = plan.branch ?? "main";
+  const marker = buildMarker({ tag: plan.tag, branch });
+  const warningSection = renderWarningSection(blockerMessage, plan.blockers ?? []);
+  const summaryTable = renderSummaryTable(plan, baseBranch, branch);
+  const filesUpdatedSection = renderFilesUpdatedSection(plan);
+  const phaseBSection = renderPhaseBSection(plan);
+  const releaseNotesSection = renderReleaseNotesSection(plan, baseBranch, branch, notesPath);
+  const recoveryFooter = renderRecoveryFooter(plan.tag, baseBranch, branch);
 
-  if (blockerMessage) {
-    lines.push(
-      "> [!WARNING]",
-      "> **Action required before this release can cut:**",
-      ">",
-      ...blockerMessage.split("\n").map((line) => `> ${line}`),
-      "",
-    );
+  const customTemplate = resolveCustomTemplate(root, templatePath);
+  if (customTemplate !== null) {
+    const variables = buildTemplateVariables({
+      plan,
+      baseBranch,
+      branch,
+      notesPath,
+      blockerMessage,
+      warningSection,
+      summaryTable,
+      filesUpdatedSection,
+      phaseBSection,
+      releaseNotesSection,
+      recoveryFooter,
+    });
+    return renderCustomTemplate(customTemplate, variables, marker, (firstLine) => {
+      const parsed = parseMarker(firstLine);
+      return parsed?.tag === plan.tag && parsed.branch === branch;
+    });
   }
 
-  if (Array.isArray(plan.manifests) && plan.manifests.length > 0) {
-    lines.push(
-      "### Manifest updates",
-      "",
-      "| Manifest | From | To |",
-      "| :--- | :--- | :--- |",
-      ...plan.manifests.map((m) => `| \`${m.path}\` | \`${m.from}\` | \`${m.to}\` |`),
-      "",
-    );
-  }
+  const sections = [
+    `${marker}\n## Release \`${plan.tag}\``,
+    `Merge this PR to publish \`${plan.tag}\` (\`${plan.current_version}\` -> \`${plan.next_version}\`, \`${plan.level}\`) from \`${baseBranch}\`.`,
+    warningSection,
+    summaryTable,
+    filesUpdatedSection,
+    phaseBSection,
+    releaseNotesSection,
+    recoveryFooter,
+  ].filter(Boolean);
 
-  if (plan.notes && plan.notes.trim()) {
-    lines.push("### Changelog preview", "", plan.notes.trim(), "");
-  }
-
-  if (notesPath) {
-    lines.push(
-      "### Release notes",
-      "",
-      `Draft notes live in \`${notesPath}\`. Edit that file directly on branch \`${branch}\` before merging — subsequent pushes to \`${plan.branch ?? "main"}\` preserve your edits.`,
-      "",
-    );
-  }
-
-  if (Array.isArray(plan.needs) && plan.needs.length > 0) {
-    lines.push(
-      "### Declared preconditions (`[needs]`)",
-      "",
-      "| Phase | Kind | Name | Status |",
-      "| :--- | :--- | :--- | :--- |",
-      ...plan.needs.map((n) => `| \`${n.phase}\` | \`${n.kind}\` | \`${n.name}\` | \`${n.status}\` |`),
-      "",
-    );
-  }
-
-  if (Array.isArray(plan.blockers) && plan.blockers.length > 0) {
-    lines.push("### Plan blockers", "", ...plan.blockers.map((b) => `- ${b}`), "");
-  }
-
-  return `${lines.join("\n").trim()}\n`;
+  return `${sections.join("\n\n")}\n`;
 }
