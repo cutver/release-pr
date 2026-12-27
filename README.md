@@ -8,9 +8,10 @@
 
 # cutver/release-pr
 
-Rolling Release PRs for GitHub Actions — a zero-dependency Node 24 adapter over [Cutver](https://github.com/cutver/cutver)'s
-two-phase `schemaVersion: 1` `--json` contract. Open and update one Release PR on every push to `main`,
-edit release notes in place on the PR branch, and publish cleanly on merge with zero forge logic inside `cutver`.
+Rolling Release PRs for GitHub Actions, built as a zero-dependency Node 24 adapter over [Cutver](https://github.com/cutver/cutver)'s
+two-phase `schemaVersion: 1` `--json` contract. It opens and updates one Release PR on every push to `main`,
+preserves reviewer edits to `.github/releases/<tag>.md`, promotes prerelease channels (`mode: promote`),
+and publishes via `cutver release publish` on merge with zero forge logic inside `cutver`.
 
 [![CI](https://github.com/cutver/release-pr/actions/workflows/ci.yml/badge.svg)](https://github.com/cutver/release-pr/actions/workflows/ci.yml)
 [![Release](https://github.com/cutver/release-pr/actions/workflows/release.yml/badge.svg)](https://github.com/cutver/release-pr/actions/workflows/release.yml)
@@ -31,7 +32,8 @@ edit release notes in place on the PR branch, and publish cleanly on merge with 
 
 ## Quickstart
 
-Add `.github/workflows/release-pr.yml` to any repository configured with `cutver.toml`:
+Requires `cutver.toml` and Cutver `v2.2.0` or newer (`v2.3.0`+ for `mode: promote`, custom SemVer channels, and workspaces).
+Add `.github/workflows/release-pr.yml`:
 
 ```yaml
 name: Release PR
@@ -61,6 +63,9 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
+The first push with unreleased commits opens one PR labeled `cutver:release`; merging it runs `cutver release publish` and swaps the label to `cutver:released`.
+Set `dry-run: true` to rehearse either phase without pushing branches, opening PRs, or tagging, and delete the workflow file to revert adoption.
+
 > **Downstream workflows:** Pushes and tags created with the default `GITHUB_TOKEN` do not trigger
 > other GitHub Actions workflows. Pass a GitHub App installation token in `token` (and to
 > `actions/checkout`) when Release PRs must run CI checks or tags must trigger release pipelines.
@@ -70,14 +75,15 @@ jobs:
 
 ## How the two phases work
 
-Every push to `main` enters `mode: auto`, inspects the pushed commit, and runs the matching Cutver phase:
+Every push to `main` enters `mode: auto`, inspects `HEAD`, and runs the matching Cutver phase. Explicit `mode` values isolate `prepare`, `promote`, and `publish`:
 
 | Phase | Trigger | What `cutver/release-pr` executes |
 | :--- | :--- | :--- |
-| **Phase A (`prepare`)** | Ordinary push to `main` | Runs `cutver release plan auto --json`. Exits `noop` if `HEAD` has no commits past the current tag. Otherwise seeds or preserves `.github/releases/<tag>.md`, runs `cutver release bump auto --defer-publish --no-push --json`, pushes one rolling branch (`cutver/release-<base>`), and opens or updates a single Release PR. |
-| **Phase B (`publish`)** | Merged Release PR on `main` | Detects the merged Release PR via its metadata marker (or rolling branch + label), resolves the notes file path, and invokes `cutver release publish --tag <TAG> --commit <MERGE_SHA> --notes-file <PATH> --json`. |
+| **Phase A (`prepare`)** | Ordinary push (`mode: auto` or `prepare`) | Runs `cutver release plan <bump> --json`, exits `noop` if `HEAD` has zero commits past the current tag, preserves or seeds `.github/releases/<tag>.md`, runs `cutver release bump --defer-publish --no-push --json`, pushes one rolling branch (`cutver/release-<base>` or `cutver/release-<base>-<channel>`), and upserts the PR labeled `cutver:release` (using `.github/templates/cutver/RELEASE_PR.md` or `pr-body-template`, collapsing workspace `Files updated` lists above 15 entries). |
+| **Phase A (`promote`)** | Manual dispatch or workflow trigger (`mode: promote`) | Runs `cutver release promote <channel> --defer-publish --no-push --json` even when `HEAD` has zero commits past the current prerelease tag, keeping Cutver's forward-only SemVer guards. Requires Cutver `v2.3.0`+. |
+| **Phase B (`publish`)** | Merged Release PR on `main` (`mode: auto` or `publish`) | Detects the merged Release PR by its `cutver-release-pr` metadata marker (`tag` and rolling `branch`, or any channel when `publish-any-channel: true`), honors `[git] tag_prefix` from `cutver.toml`, runs `cutver release publish --tag <TAG> --commit <MERGE_SHA> [--notes-file <PATH>] --json`, and replaces `cutver:release` with `cutver:released` (`published-label`) only after publish succeeds so failed runs stay visible for `--resume`. |
 
-Requires **Cutver `v2.2.0` or newer** (which introduced `--no-push` on `release bump --defer-publish`).
+Standard `auto`, `prepare`, and `publish` require **Cutver `v2.2.0`+**. `mode: promote`, custom SemVer channels (`canary`, `preview`, `dev`, and others), and workspaces require **Cutver `v2.3.0`+**.
 
 ---
 
@@ -86,10 +92,10 @@ Requires **Cutver `v2.2.0` or newer** (which introduced `--no-push` on `release 
 | Guarantee | How `cutver/release-pr` enforces it |
 | :--- | :--- |
 | **Forge-agnostic core** | Zero HTTP clients, GitHub SDKs, or PR subcommands live in `cutver`. This action drives the CLI strictly over `--json` ([ADR-0011](https://github.com/cutver/cutver/blob/main/docs/adr/0011-drive-release-prs-through-an-adapter-over-the-two-phase-contract.md)). |
-| **One rolling Release PR** | Tracks a single branch per target (`cutver/release-<base>`, or `cutver/release-<base>-<channel>`), preserving the PR URL and review discussion if `patch` escalates to `minor` or `major`. |
+| **One rolling Release PR** | Tracks a single branch per channel (`alpha`, `beta`, `rc`, `canary`, `preview`, `dev`, or stable), preserving the PR URL and review discussion across escalations, rendering custom PR templates, and swapping `cutver:release` to `cutver:released` on publish. |
 | **Human edits preserved** | When `[release_notes]` is enabled, Phase A carries forward reviewer edits to `.github/releases/<tag>.md` from the rolling branch across new pushes and version escalations. |
-| **No weakened gates** | `[preflight]`, `[hooks]`, `NO-BREAKING-CHANGE:`, `[gates]`, `[needs.publish]`, attestations, and `--resume` all execute unchanged through `cutver` itself. |
-| **Zero runtime dependencies** | Strict TypeScript compiled via `@vercel/ncc` into `dist/index.js` on Node 24 — zero `dependencies`, zero `node_modules` at runtime, small supply-chain surface. |
+| **No weakened gates** | `[preflight]`, `[hooks]`, `NO-BREAKING-CHANGE:`, `[gates]`, `[needs.publish]`, attestations, and `--resume` all execute unchanged through `cutver` itself. HTTP 403 PR-creation errors report the exact repository workflow permission setting to fix. |
+| **Zero runtime dependencies** | Strict TypeScript bundled with `@vercel/ncc` into `dist/index.js` on Node 24, with zero runtime `dependencies`, zero `node_modules` at runtime, and outbound HTTP calls limited to GitHub REST endpoints for PRs and labels. |
 
 ---
 
@@ -99,6 +105,7 @@ Requires **Cutver `v2.2.0` or newer** (which introduced `--no-push` on `release 
 | :--- | :--- |
 | **Workflows & Configuration** | [Workflow Recipes](docs/workflows.md) · [Inputs & Outputs Reference](docs/reference.md) |
 | **Safety & Architecture** | [Notes, Gates & Permissions](docs/safety-and-gates.md) · [Architecture & Contract](docs/architecture.md) |
+| **Contributing & Checks** | Run `CUTVER_BIN=/path/to/cutver pnpm run check` (typecheck, 30 unit/contract/E2E tests, and bundle parity) · Report bugs or proposals via `.github/ISSUE_TEMPLATE/` |
 | **Cutver Ecosystem** | [Cutver Engine](https://github.com/cutver/cutver) · [Release PR Integration Guide](https://github.com/cutver/cutver/blob/main/docs/integrations/release-pr-workflow.md) · [cutver/setup](https://github.com/cutver/setup) · [Machine Contract](https://github.com/cutver/cutver/blob/main/docs/internals/machine-contract.md) · [ADR-0011](https://github.com/cutver/cutver/blob/main/docs/adr/0011-drive-release-prs-through-an-adapter-over-the-two-phase-contract.md) |
 
 ---
