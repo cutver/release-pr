@@ -1,0 +1,73 @@
+name: Feature request
+description: A Release PR workflow outcome cutver/release-pr does not support today.
+title: "[feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This action is a thin, zero-runtime-dependency GitHub adapter over Cutver's `schemaVersion: 1`
+        `--json` contract ([ADR-0011](https://github.com/cutver/cutver/blob/main/docs/adr/0011-drive-release-prs-through-an-adapter-over-the-two-phase-contract.md)).
+        Per Pillar VII.1 of [the Cutver contract](https://github.com/cutver/cutver/blob/main/CONTRACT.md),
+        forge logic stays in this adapter and release truth stays in `cutver` core.
+
+  - type: textarea
+    id: outcome
+    attributes:
+      label: The outcome you want
+      description: Describe the workflow result you need and what you do manually today.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: The area this belongs to
+      options:
+        - Phase A (prepare)
+        - Phase A (promote)
+        - Phase B (publish)
+        - PR body / custom template
+        - GitHub API / permissions / labels
+        - cross-cutting (more than one of those)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: boundary
+    attributes:
+      label: Does it stay inside the adapter boundary?
+      options:
+        - "Yes — it stays in cutver/release-pr over the existing schemaVersion: 1 --json contract with zero runtime dependencies."
+        - "Partially — it needs an additive CLI or JSON field in cutver core first."
+        - "No — it changes the adapter/core split (ADR-0011) or adds runtime dependencies."
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternative
+    attributes:
+      label: The approach you expect, and the one you would rather not get
+      description: State your preferred shape and the approach you would reject (for example, adding a runtime dependency or moving GitHub API calls into `cutver` core).
+    validations:
+      required: true
+
+  - type: textarea
+    id: done
+    attributes:
+      label: What you would accept as done
+      description: Concrete observable result (action inputs/outputs, PR body output, API behaviour, unit or E2E test).
+    validations:
+      required: true
+
+  - type: textarea
+    id: workaround
+    attributes:
+      label: What you do instead today
+      description: Manual step, custom workflow shell step, or alternative tool. Optional.
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Prior art, related issues in `cutver/cutver`, or sample PR/workflow output. Optional.

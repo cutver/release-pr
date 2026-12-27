@@ -1,0 +1,113 @@
+name: Bug report
+description: cutver/release-pr opened, updated, skipped, or published a Release PR differently from what it documents.
+title: "[bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Run `cutver doctor` first.** It verifies `cutver.toml`, manifests, and plugin loading so we can tell
+        adapter issues apart from repository configuration:
+
+        ```bash
+        cutver doctor --check-changelog
+        ```
+
+        **Not for a vulnerability.** If the defect exposes tokens, bypasses a gate, or triggers an unintended
+        tag or release, report it privately via
+        [GitHub Security Advisories](https://github.com/cutver/release-pr/security/advisories/new).
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Paste the workflow log snippet, action outputs (`phase`, `tag`, `version`, `pr-branch`), and exit status as text.
+      placeholder: |
+        phase=noop
+        tag=
+        ::error::...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+      description: State the expected behaviour and where it is documented (`README.md`, `docs/reference.md`, `docs/workflows.md`, or `action.yml`).
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Smallest reproduction
+      description: Fewest steps to reproduce (workflow inputs, branch/tag state, and commit history if relevant).
+      placeholder: |
+        1. Configure cutver/release-pr@v1 with mode: auto
+        2. Push ... or merge Release PR #...
+        3. Observe ... instead of ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: blamed
+    attributes:
+      label: Why you think this is cutver/release-pr and not cutver core or repo config
+      description: Note evidence ruling out `cutver` CLI itself, workflow permissions, or `GITHUB_TOKEN` limitations.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: workflow
+    attributes:
+      label: The area this belongs to
+      options:
+        - Phase A (prepare)
+        - Phase A (promote)
+        - Phase B (publish)
+        - PR body / custom template
+        - GitHub API / permissions / labels
+        - cross-cutting (more than one of those)
+    validations:
+      required: true
+
+  - type: input
+    id: action_ref
+    attributes:
+      label: cutver/release-pr ref and cutver version
+      description: Action tag/SHA and output of `cutver --version`.
+      placeholder: "cutver/release-pr@v1 · cutver 2.3.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Runner OS and Node version
+      placeholder: ubuntu-latest · Node 24 · cutver/setup@v1 (plugins: true)
+    validations:
+      required: true
+
+  - type: textarea
+    id: doctor
+    attributes:
+      label: The output of `cutver doctor`
+      description: Paste the full output (`cutver doctor --json` also works).
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: config
+    attributes:
+      label: Relevant `cutver.toml` and workflow fragment
+      description: Redact tokens and secrets before pasting.
+      render: yaml
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Link to a failing Actions run or PR, comparison with an earlier release, or suspected cause. Optional.
