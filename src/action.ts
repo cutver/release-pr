@@ -1,0 +1,152 @@
+// Action orchestration facade: routes `auto`, `prepare` (Phase A), and `publish` (Phase B).
+
+import path from "node:path";
+
+import { createCutverDriver } from "#cutver";
+import * as gha from "#gha";
+import { createGitHubClient } from "#github";
+import { runPhaseA } from "#phase-a";
+import { findMergedReleasePr, resolveHeadCommit, runPhaseB } from "#phase-b";
+import type { ActionMode, ActionOutcome, CutverDriver, EnvMap, GitHubClient } from "#types";
+
+const VALID_MODES = new Set<string>(["auto", "prepare", "publish"]);
+
+interface ActionConfig {
+  readonly mode: ActionMode;
+  readonly root: string;
+  readonly baseBranch: string;
+  readonly channel: string;
+  readonly bump: string;
+  readonly branchPrefix: string;
+  readonly label: string;
+  readonly prTitlePrefix: string;
+  readonly seedReleaseNotes: boolean;
+  readonly skipPreflight: readonly string[];
+  readonly requireGates: readonly string[];
+  readonly cutverBin: string;
+  readonly gitUserName: string;
+  readonly gitUserEmail: string;
+  readonly dryRun: boolean;
+  readonly token: string;
+  readonly repository: string;
+  readonly apiUrl: string;
+}
+
+export interface ActionPorts {
+  readonly cutver?: CutverDriver;
+  readonly github?: GitHubClient;
+  readonly headSha?: string;
+}
+
+function readActionConfig(env: EnvMap): ActionConfig {
+  const mode = gha.getInput("mode", "auto", env);
+  if (!VALID_MODES.has(mode)) {
+    throw new Error(`Invalid mode '${mode}': expected 'auto', 'prepare', or 'publish'`);
+  }
+  return {
+    mode: mode as ActionMode,
+    root: path.resolve(gha.getInput("working-directory", ".", env)),
+    baseBranch: gha.getInput("base-branch", "", env) || env.GITHUB_REF_NAME || "main",
+    channel: gha.getInput("channel", "", env),
+    bump: gha.getInput("bump", "auto", env),
+    branchPrefix: gha.getInput("branch-prefix", "cutver/release", env),
+    label: gha.getInput("label", "cutver:release", env),
+    prTitlePrefix: gha.getInput("pr-title-prefix", "chore(release):", env),
+    seedReleaseNotes: gha.getBoolInput("seed-release-notes", true, env),
+    skipPreflight: gha.getCsvInput("skip-preflight", env),
+    requireGates: gha.getCsvInput("require-gate", env),
+    cutverBin: gha.getInput("cutver-bin", "cutver", env),
+    gitUserName: gha.getInput("git-user-name", "cutver-release[bot]", env),
+    gitUserEmail: gha.getInput("git-user-email", "cutver-release[bot]@users.noreply.github.com", env),
+    dryRun: gha.getBoolInput("dry-run", false, env),
+    token: gha.getInput("token", "", env) || env.GITHUB_TOKEN || "",
+    repository: env.GITHUB_REPOSITORY || "",
+    apiUrl: env.GITHUB_API_URL || "https://api.github.com",
+  };
+}
+
+function exportOutcome(outcome: ActionOutcome, env: EnvMap): void {
+  gha.setOutput("phase", outcome.phase, env);
+  gha.setOutput("pr-number", outcome.prNumber, env);
+  gha.setOutput("pr-url", outcome.prUrl, env);
+  gha.setOutput("pr-branch", outcome.prBranch, env);
+  gha.setOutput("released", outcome.released ? "true" : "false", env);
+  gha.setOutput("version", outcome.version, env);
+  gha.setOutput("tag", outcome.tag, env);
+  gha.setOutput("commit", outcome.commit, env);
+}
+
+async function resolveOutcome(
+  config: ActionConfig,
+  cutver: CutverDriver,
+  github: GitHubClient,
+  headSha: string,
+): Promise<ActionOutcome> {
+  if (config.mode === "publish" || config.mode === "auto") {
+    const merged = await findMergedReleasePr({
+      github,
+      commitSha: headSha,
+      baseBranch: config.baseBranch,
+      branchPrefix: config.branchPrefix,
+      channel: config.channel,
+      label: config.label,
+    });
+    if (merged) {
+      return runPhaseB({
+        root: config.root,
+        commitSha: headSha,
+        mergedPr: merged.pr,
+        marker: merged.marker,
+        requireGates: config.requireGates,
+        gitUserName: config.gitUserName,
+        gitUserEmail: config.gitUserEmail,
+        dryRun: config.dryRun,
+        cutver,
+        log: gha,
+      });
+    }
+    if (config.mode === "publish") {
+      gha.notice(`Commit ${headSha} is not a merged Cutver Release PR; skipping Phase B.`);
+      return {
+        phase: "noop",
+        released: false,
+        version: "",
+        tag: "",
+        commit: headSha,
+        prNumber: "",
+        prUrl: "",
+        prBranch: "",
+      };
+    }
+  }
+
+  return runPhaseA({
+    root: config.root,
+    baseBranch: config.baseBranch,
+    channel: config.channel,
+    bump: config.bump,
+    branchPrefix: config.branchPrefix,
+    label: config.label,
+    prTitlePrefix: config.prTitlePrefix,
+    seedReleaseNotes: config.seedReleaseNotes,
+    skipPreflight: config.skipPreflight,
+    gitUserName: config.gitUserName,
+    gitUserEmail: config.gitUserEmail,
+    dryRun: config.dryRun,
+    cutver,
+    github,
+    log: gha,
+  });
+}
+
+export async function runAction(env: EnvMap = process.env, ports: ActionPorts = {}): Promise<ActionOutcome> {
+  const config = readActionConfig(env);
+  const cutver = ports.cutver ?? createCutverDriver({ binary: config.cutverBin, root: config.root });
+  const github =
+    ports.github ??
+    createGitHubClient({ token: config.token, repository: config.repository, apiUrl: config.apiUrl });
+  const headSha = ports.headSha ?? resolveHeadCommit(config.root);
+  const outcome = await resolveOutcome(config, cutver, github, headSha);
+  exportOutcome(outcome, env);
+  return outcome;
+}

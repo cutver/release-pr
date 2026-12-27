@@ -7,7 +7,9 @@ kind = "json"
 field = "version"
 
 [preflight]
-tests = { command = "npm test", timeout = 120 }
+typecheck = { command = "pnpm run typecheck", timeout = 120 }
+test = { command = "pnpm run test", timeout = 120 }
+build = { command = "pnpm run build", timeout = 120 }
 default_timeout = 300
 
 [changelog]
@@ -25,9 +27,9 @@ floating_major_tag = true
 
 # `publish` verifies this before tagging so an incomplete action tree cannot be released.
 [[artifact]]
-glob = "src/index.mjs"
+glob = "dist/index.js"
 at_least = 1
-description = "zero-dependency action entrypoint"
+description = "bundled action entrypoint"
 
 [publish]
 push = true

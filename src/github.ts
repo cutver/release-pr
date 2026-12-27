@@ -1,0 +1,130 @@
+// Minimal GitHub REST API client over Node 24's built-in fetch (zero runtime dependencies).
+
+import type { GitHubClient, GitHubPullRequest } from "#types";
+
+interface RequestOptions {
+  readonly allow404?: boolean;
+  readonly allow422?: boolean;
+}
+
+export interface CreateGitHubClientOptions {
+  readonly token: string;
+  readonly repository: string;
+  readonly apiUrl?: string;
+  readonly fetchFn?: typeof globalThis.fetch;
+}
+
+export function createGitHubClient({
+  token,
+  repository,
+  apiUrl = "https://api.github.com",
+  fetchFn = globalThis.fetch,
+}: CreateGitHubClientOptions): GitHubClient {
+  const [owner, repo] = String(repository ?? "").split("/");
+  if (!owner || !repo) {
+    throw new Error(`Invalid GITHUB_REPOSITORY '${repository}' (expected 'owner/repo')`);
+  }
+  if (!token) {
+    throw new Error("Missing GitHub token: pass inputs.token or ensure GITHUB_TOKEN is set");
+  }
+  const baseUrl = apiUrl.replace(/\/$/, "");
+
+  async function request<T>(
+    method: string,
+    apiPath: string,
+    body?: unknown,
+    options: RequestOptions = {},
+  ): Promise<T | null> {
+    const response = await fetchFn(`${baseUrl}${apiPath}`, {
+      method,
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: `Bearer ${token}`,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "cutver-release-pr",
+        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    if (response.status === 404 && options.allow404) return null;
+    if (response.status === 422 && options.allow422) return null;
+    if (!response.ok) {
+      const text = await response.text();
+      throw new Error(`GitHub API ${method} ${apiPath} failed (${response.status}): ${text}`);
+    }
+    if (response.status === 204) return null;
+    return (await response.json()) as T;
+  }
+
+  return {
+    owner,
+    repo,
+
+    async findOpenPr({ headBranch, baseBranch }) {
+      const head = encodeURIComponent(`${owner}:${headBranch}`);
+      const base = encodeURIComponent(baseBranch);
+      const prs = await request<GitHubPullRequest[]>(
+        "GET",
+        `/repos/${owner}/${repo}/pulls?state=open&head=${head}&base=${base}&per_page=10`,
+      );
+      return Array.isArray(prs) && prs.length > 0 ? (prs[0] ?? null) : null;
+    },
+
+    async createPr({ title, body, headBranch, baseBranch }) {
+      const created = await request<GitHubPullRequest>("POST", `/repos/${owner}/${repo}/pulls`, {
+        title,
+        body,
+        head: headBranch,
+        base: baseBranch,
+      });
+      if (!created) {
+        throw new Error(`GitHub API POST /repos/${owner}/${repo}/pulls returned an empty payload`);
+      }
+      return created;
+    },
+
+    async updatePr({ number, title, body }) {
+      const updated = await request<GitHubPullRequest>("PATCH", `/repos/${owner}/${repo}/pulls/${number}`, {
+        title,
+        body,
+      });
+      if (!updated) {
+        throw new Error(`GitHub API PATCH /repos/${owner}/${repo}/pulls/${number} returned an empty payload`);
+      }
+      return updated;
+    },
+
+    async ensureLabel(name) {
+      if (!name) return;
+      await request(
+        "POST",
+        `/repos/${owner}/${repo}/labels`,
+        {
+          name,
+          color: "10b981",
+          description: "Managed by cutver/release-pr",
+        },
+        { allow422: true },
+      );
+    },
+
+    async addLabel(prNumber, label) {
+      if (!label) return;
+      await this.ensureLabel(label);
+      await request("POST", `/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
+        labels: [label],
+      });
+    },
+
+    async findMergedPrsForCommit(commitSha) {
+      const prs = await request<GitHubPullRequest[]>(
+        "GET",
+        `/repos/${owner}/${repo}/commits/${encodeURIComponent(commitSha)}/pulls`,
+        undefined,
+        { allow404: true },
+      );
+      if (!Array.isArray(prs)) return [];
+      return prs.filter((pr) => Boolean(pr.merged_at));
+    },
+  };
+}

@@ -1,31 +1,51 @@
 // Deterministic Release PR marker, title, and body rendering from `cutver release plan --json`.
 
-const MARKER_RE = /<!--\s*cutver-release-pr:v1\s+tag=([^\s]+)\s+branch=([^\s]+)\s*-->/;
+import type { ReleasePlan, ReleasePrMarker } from "#types";
 
-export function rollingBranchName({ prefix = "cutver/release", baseBranch, channel = "" }) {
-  const safeBase = baseBranch.replace(/[^a-zA-Z0-9._-]/g, "-");
-  if (channel) {
-    return `${prefix}-${safeBase}-${channel}`;
+const MARKER_PATTERN = /<!--\s*cutver-release-pr:v1\s+tag=([^\s]+)\s+branch=([^\s]+)\s*-->/;
+
+export function rollingBranchName(options: {
+  readonly prefix?: string;
+  readonly baseBranch: string;
+  readonly channel?: string;
+}): string {
+  const prefix = options.prefix ?? "cutver/release";
+  const safeBase = options.baseBranch.replace(/[^a-zA-Z0-9._-]/g, "-");
+  if (options.channel) {
+    return `${prefix}-${safeBase}-${options.channel}`;
   }
   return `${prefix}-${safeBase}`;
 }
 
-export function renderPrTitle({ prefix = "chore(release):", tag }) {
-  return `${prefix} ${tag}`.trim();
+export function renderPrTitle(options: { readonly prefix?: string; readonly tag: string }): string {
+  const prefix = options.prefix ?? "chore(release):";
+  return `${prefix} ${options.tag}`.trim();
 }
 
-export function buildMarker({ tag, branch }) {
+export function buildMarker({ tag, branch }: ReleasePrMarker): string {
   return `<!-- cutver-release-pr:v1 tag=${tag} branch=${branch} -->`;
 }
 
-export function parseMarker(body) {
+export function parseMarker(body: string | null | undefined): ReleasePrMarker | null {
   if (!body) return null;
-  const match = MARKER_RE.exec(body);
-  if (!match) return null;
+  const match = MARKER_PATTERN.exec(body);
+  if (!match?.[1] || !match[2]) return null;
   return { tag: match[1], branch: match[2] };
 }
 
-export function renderPrBody({ plan, branch, notesPath = null, blockerMessage = null }) {
+export interface RenderPrBodyOptions {
+  readonly plan: ReleasePlan;
+  readonly branch: string;
+  readonly notesPath?: string | null;
+  readonly blockerMessage?: string | null;
+}
+
+export function renderPrBody({
+  plan,
+  branch,
+  notesPath = null,
+  blockerMessage = null,
+}: RenderPrBodyOptions): string {
   const lines = [
     buildMarker({ tag: plan.tag, branch }),
     `## Release \`${plan.tag}\``,

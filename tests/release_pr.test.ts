@@ -5,23 +5,34 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
-import { createCutverDriver, runGit } from "../src/cutver.mjs";
-import { runPhaseA } from "../src/phase-a.mjs";
-import { findMergedReleasePr, runPhaseB } from "../src/phase-b.mjs";
-import { buildMarker, parseMarker, renderPrBody, rollingBranchName } from "../src/pr-body.mjs";
+import { createCutverDriver, runGit } from "#cutver";
+import { runPhaseA } from "#phase-a";
+import { findMergedReleasePr, runPhaseB } from "#phase-b";
+import { buildMarker, parseMarker, renderPrBody, rollingBranchName } from "#pr-body";
+import type { GitHubClient, GitHubPullRequest } from "#types";
 
-function resolveCutverBinary() {
+const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
+
+function resolveCutverBinary(): string {
   if (process.env.CUTVER_BIN && fs.existsSync(process.env.CUTVER_BIN)) {
     return process.env.CUTVER_BIN;
   }
   const exe = process.platform === "win32" ? "cutver.exe" : "cutver";
-  const sibling = path.resolve(import.meta.dirname, "..", "..", "cutver", "target", "debug", exe);
+  const sibling = path.resolve(TESTS_DIR, "..", "..", "cutver", "target", "debug", exe);
   if (fs.existsSync(sibling)) return sibling;
   return "cutver";
 }
 
-function createFixtureRepo() {
+interface FixtureRepo {
+  readonly base: string;
+  readonly work: string;
+  readonly remote: string;
+  cleanup(): void;
+}
+
+function createFixtureRepo(): FixtureRepo {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "cutver-release-pr-"));
   const work = path.join(base, "work");
   const remote = path.join(base, "origin.git");
@@ -82,13 +93,32 @@ push = true
   };
 }
 
-function createFakeGitHub() {
+interface MutablePr {
+  number: number;
+  title: string;
+  body: string;
+  html_url: string;
+  head: { ref: string };
+  base: { ref: string };
+  labels: Array<{ name: string }>;
+  merged_at?: string | null;
+}
+
+interface FakeGitHub extends GitHubClient {
+  readonly openPrs: MutablePr[];
+  readonly mergedByCommit: Map<string, GitHubPullRequest[]>;
+  readonly labelsAdded: Array<{ number: number; label: string }>;
+}
+
+function createFakeGitHub(): FakeGitHub {
   let seq = 100;
-  const openPrs = [];
-  const mergedByCommit = new Map();
-  const labelsAdded = [];
+  const openPrs: MutablePr[] = [];
+  const mergedByCommit = new Map<string, GitHubPullRequest[]>();
+  const labelsAdded: Array<{ number: number; label: string }> = [];
 
   return {
+    owner: "example",
+    repo: "demo",
     openPrs,
     mergedByCommit,
     labelsAdded,
@@ -97,7 +127,7 @@ function createFakeGitHub() {
     },
     async createPr({ title, body, headBranch, baseBranch }) {
       seq += 1;
-      const pr = {
+      const pr: MutablePr = {
         number: seq,
         title,
         body,
@@ -110,14 +140,17 @@ function createFakeGitHub() {
       return pr;
     },
     async updatePr({ number, title, body }) {
-      const pr = openPrs.find((p) => p.number === number);
+      const pr = openPrs.find((item) => item.number === number);
       assert.ok(pr, `PR #${number} must exist`);
       pr.title = title;
       pr.body = body;
       return pr;
     },
+    async ensureLabel() {
+      return;
+    },
     async addLabel(number, label) {
-      const pr = openPrs.find((p) => p.number === number);
+      const pr = openPrs.find((item) => item.number === number);
       if (pr) pr.labels.push({ name: label });
       labelsAdded.push({ number, label });
     },
@@ -160,7 +193,6 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     const cutver = createCutverDriver({ binary: resolveCutverBinary(), root: fixture.work });
     const github = createFakeGitHub();
 
-    // 1. No releasable commits -> Phase A is a clean no-op (S3).
     const noop = await runPhaseA({
       root: fixture.work,
       baseBranch: "main",
@@ -170,8 +202,6 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     assert.equal(noop.phase, "noop");
     assert.equal(github.openPrs.length, 0);
 
-    // 2. Push a fix commit -> Phase A seeds v1.2.4 notes, runs local deferred bump, pushes rolling
-    //    branch `cutver/release-main`, leaves `main` untouched, and opens PR #101.
     fs.writeFileSync(path.join(fixture.work, "fix.txt"), "patched\n");
     runGit(fixture.work, ["add", "fix.txt"]);
     runGit(fixture.work, ["commit", "-q", "-m", "fix(core): handle edge case"]);
@@ -196,7 +226,6 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     );
     assert.ok(runGit(fixture.remote, ["rev-parse", "refs/heads/cutver/release-main"]).stdout, "rolling branch pushed");
 
-    // 3. Human edits `.github/releases/v1.2.4.md` directly on the Release PR branch.
     const humanNotes = "## Handcrafted Release Notes\n\nReviewed and edited by maintainer.\n";
     runGit(fixture.work, ["fetch", "origin", "cutver/release-main"]);
     runGit(fixture.work, ["checkout", "-B", "cutver/release-main", "FETCH_HEAD"]);
@@ -206,8 +235,6 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     runGit(fixture.work, ["push", "-q", "origin", "cutver/release-main"]);
     runGit(fixture.work, ["checkout", "main"]);
 
-    // 4. A new `feat:` commit lands on `main` -> escalates from v1.2.4 to v1.3.0!
-    //    Phase A updates the SAME PR #101 in place on `cutver/release-main` AND preserves human edits!
     fs.writeFileSync(path.join(fixture.work, "feat.txt"), "new feature\n");
     runGit(fixture.work, ["add", "feat.txt"]);
     runGit(fixture.work, [
@@ -237,12 +264,13 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     ]).stdout;
     assert.equal(carriedNotes.trim(), humanNotes.trim(), "D2: human notes preserved across escalation");
 
-    // 5. Simulate merging PR #101 into `main` -> Phase B detects merged PR and runs real `cutver release publish`.
     runGit(fixture.work, ["fetch", "origin", "cutver/release-main"]);
     runGit(fixture.work, ["merge", "--ff-only", "FETCH_HEAD"]);
     runGit(fixture.work, ["push", "-q", "origin", "main"]);
     const mergedSha = runGit(fixture.work, ["rev-parse", "HEAD"]).stdout;
-    github.mergedByCommit.set(mergedSha, [{ ...github.openPrs[0], merged_at: "2026-12-17T00:00:00Z" }]);
+    const mergedPr = github.openPrs[0];
+    assert.ok(mergedPr, "expected open PR #101");
+    github.mergedByCommit.set(mergedSha, [{ ...mergedPr, merged_at: "2026-12-17T00:00:00Z" }]);
 
     const detected = await findMergedReleasePr({
       github,
@@ -254,7 +282,6 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     });
     assert.ok(detected, "Phase B must recognize merged Release PR");
 
-    // Unset local git identity to simulate a fresh GitHub Actions runner entering Phase B directly.
     runGit(fixture.work, ["config", "--unset", "user.name"], { allowFailure: true });
     runGit(fixture.work, ["config", "--unset", "user.email"], { allowFailure: true });
 
@@ -278,8 +305,6 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     assert.equal(runGit(fixture.work, ["tag", "--list", "v1.3.0"]).stdout, "v1.3.0");
     assert.equal(runGit(fixture.remote, ["tag", "--list", "v1.3.0"]).stdout, "v1.3.0");
 
-    // 6. Verify changelogLatest() renders plain markdown notes (repos without [release_notes])
-    //    and re-running Phase B on an already-tagged commit resumes cleanly via `--resume`.
     const rendered = cutver.changelogLatest();
     assert.ok(rendered.includes("add status"), `expected rendered changelog entry, got: ${rendered}`);
     const resumed = await runPhaseB({

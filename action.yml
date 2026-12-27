@@ -92,4 +92,4 @@ outputs:
 
 runs:
   using: "node24"
-  main: "src/index.mjs"
+  main: "dist/index.js"

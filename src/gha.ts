@@ -1,9 +1,11 @@
-// Zero-dependency GitHub Actions runtime I/O (inputs, outputs, annotations, summary).
+// Zero-dependency GitHub Actions runtime I/O (inputs, outputs, annotations).
 
-import fs from "node:fs";
 import crypto from "node:crypto";
+import fs from "node:fs";
 
-export function getInput(name, fallback = "", env = process.env) {
+import type { EnvMap } from "#types";
+
+export function getInput(name: string, fallback = "", env: EnvMap = process.env): string {
   const key = `INPUT_${name.replace(/ /g, "_").toUpperCase()}`;
   const raw = env[key];
   if (raw === undefined || raw === "") {
@@ -12,16 +14,16 @@ export function getInput(name, fallback = "", env = process.env) {
   return raw.trim();
 }
 
-export function getBoolInput(name, fallback = false, env = process.env) {
+export function getBoolInput(name: string, fallback = false, env: EnvMap = process.env): boolean {
   const raw = getInput(name, "", env);
   if (!raw) return fallback;
-  const lower = raw.toLowerCase();
-  if (lower === "true") return true;
-  if (lower === "false") return false;
+  const normalized = raw.toLowerCase();
+  if (normalized === "true") return true;
+  if (normalized === "false") return false;
   throw new Error(`Input '${name}' must be 'true' or 'false', got '${raw}'`);
 }
 
-export function getCsvInput(name, env = process.env) {
+export function getCsvInput(name: string, env: EnvMap = process.env): string[] {
   const raw = getInput(name, "", env);
   if (!raw) return [];
   return raw
@@ -30,31 +32,31 @@ export function getCsvInput(name, env = process.env) {
     .filter(Boolean);
 }
 
-export function setOutput(name, value, env = process.env) {
-  const text = value === undefined || value === null ? "" : String(value);
+export function setOutput(name: string, value: unknown, env: EnvMap = process.env): void {
   const outputPath = env.GITHUB_OUTPUT;
   if (!outputPath) return;
+  const text = value === undefined || value === null ? "" : String(value);
   const delimiter = `ghadelimiter_${crypto.randomBytes(8).toString("hex")}`;
   const payload = `${name}<<${delimiter}\n${text}\n${delimiter}\n`;
   fs.appendFileSync(outputPath, payload, "utf8");
 }
 
-export function info(message) {
+export function info(message: string): void {
   process.stdout.write(`${message}\n`);
 }
 
-export function notice(message) {
+export function notice(message: string): void {
   process.stdout.write(`::notice::${escapeAnnotation(message)}\n`);
 }
 
-export function warning(message) {
+export function warning(message: string): void {
   process.stdout.write(`::warning::${escapeAnnotation(message)}\n`);
 }
 
-export function error(message) {
+export function error(message: string): void {
   process.stderr.write(`::error::${escapeAnnotation(message)}\n`);
 }
 
-function escapeAnnotation(value) {
+function escapeAnnotation(value: string): string {
   return String(value).replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
 }

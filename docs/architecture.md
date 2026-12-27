@@ -49,13 +49,16 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 
 | Module | Responsibility |
 | :--- | :--- |
-| [`src/index.mjs`](../src/index.mjs) | Entrypoint, input parsing, `auto`/`prepare`/`publish` routing, and GitHub Actions output export. |
-| [`src/phase-a.mjs`](../src/phase-a.mjs) | `release plan`, clean no-op check, notes preservation/seeding, local deferred bump, rolling push, PR upsert. |
-| [`src/phase-b.mjs`](../src/phase-b.mjs) | Merged Release PR detection, notes file resolution (committed or `os.tmpdir()`), and `release publish`. |
-| [`src/cutver.mjs`](../src/cutver.mjs) | Subprocess wrapper for `cutver --json --no-ci` and `git`, surfacing structured Cutver errors verbatim. |
-| [`src/github.mjs`](../src/github.mjs) | Zero-dependency Node 24 `fetch` client for GitHub REST PR, label, and commit-PR endpoints. |
-| [`src/pr-body.mjs`](../src/pr-body.mjs) | Rolling branch naming, HTML metadata marker codec, and structured Release PR body renderer. |
-| [`src/gha.mjs`](../src/gha.mjs) | Minimal GitHub Actions input, output (`GITHUB_OUTPUT`), and log annotation helpers. |
+| [`src/main.ts`](../src/main.ts) | Bundled CLI entrypoint compiled by `@vercel/ncc` into [`dist/index.js`](../dist/index.js). |
+| [`src/action.ts`](../src/action.ts) | Action facade, input parsing, `auto`/`prepare`/`publish` routing, and output export. |
+| [`src/phase-a.ts`](../src/phase-a.ts) | `release plan`, clean no-op check, notes preservation/seeding, local deferred bump, rolling push, PR upsert. |
+| [`src/phase-b.ts`](../src/phase-b.ts) | Merged Release PR detection, notes file resolution (committed or `os.tmpdir()`), and `release publish`. |
+| [`src/cutver-config.ts`](../src/cutver-config.ts) | Read-only scanner for `[release_notes].dir` and `[git].tag_prefix` in `cutver.toml`. |
+| [`src/cutver.ts`](../src/cutver.ts) | Subprocess wrapper for `cutver --json --no-ci` and `git`, surfacing structured Cutver errors verbatim. |
+| [`src/github.ts`](../src/github.ts) | Zero-dependency Node 24 `fetch` client for GitHub REST PR, label, and commit-PR endpoints. |
+| [`src/pr-body.ts`](../src/pr-body.ts) | Rolling branch naming, HTML metadata marker codec, and Release PR body renderer. |
+| [`src/gha.ts`](../src/gha.ts) | Minimal GitHub Actions input, output (`GITHUB_OUTPUT`), and log annotation helpers. |
+| [`src/types.ts`](../src/types.ts) | Strict TypeScript domain types for Cutver's `schemaVersion: 1` contract and GitHub ports. |
 
 ---
 
