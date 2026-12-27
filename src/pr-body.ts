@@ -119,6 +119,20 @@ function renderArtifactsTable(artifacts: readonly PlanArtifact[]): string {
   ].join("\n");
 }
 
+function formatGateRun(run: string | null | undefined): string {
+  const trimmed = run?.trim() ?? "";
+  if (!trimmed) return "`-`";
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return `[View run](${parsed.href.replace(/\)/g, "%29")})`;
+    }
+  } catch (urlErr) {
+    void urlErr;
+  }
+  return `\`${trimmed}\``;
+}
+
 function renderGatesTable(gates: readonly PlanGate[]): string {
   if (gates.length === 0) return "";
   return [
@@ -128,7 +142,7 @@ function renderGatesTable(gates: readonly PlanGate[]): string {
     "| :--- | :--- | :--- | :--- |",
     ...gates.map(
       (gate) =>
-        `| \`${gate.name}\` | \`${gate.conclusion ?? "pending"}\` | \`${gate.verified_at ?? "-"}\` | \`${gate.run ?? "-"}\` |`,
+        `| \`${gate.name}\` | \`${gate.conclusion ?? "pending"}\` | \`${gate.verified_at ?? "-"}\` | ${formatGateRun(gate.run)} |`,
     ),
   ].join("\n");
 }

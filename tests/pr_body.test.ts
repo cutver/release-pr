@@ -157,3 +157,66 @@ test("notes sanitization strips trailing Unreleased, demotes headings, and colla
   assert.ok(!/^### /m.test(notesSection.replace("### Release notes", "")), "no H3 inside Release notes");
   assert.ok(!/^## /m.test(notesSection.replace("## Keep heading inside code fence", "")), "no H2 inside Release notes");
 });
+
+test("gates table renders HTTP(S) run URLs as clickable links and keeps other values inline", () => {
+  const body = renderPrBody({
+    plan: makeFullPlan({
+      gates: [
+        {
+          name: "verify",
+          conclusion: "success",
+          commit: "b9360f3",
+          verified_at: "2026-12-27",
+          run: "https://github.com/Row0902/engram-openbot-app/actions/runs/52086808426",
+        },
+        {
+          name: "internal",
+          conclusion: "success",
+          commit: "b9360f3",
+          verified_at: "2026-12-27",
+          run: "http://ci.internal/runs/9",
+        },
+        {
+          name: "parens",
+          conclusion: "success",
+          commit: "b9360f3",
+          verified_at: "2026-12-27",
+          run: "https://example.com/runs/1(a)",
+        },
+        {
+          name: "numeric",
+          conclusion: "success",
+          commit: "b9360f3",
+          verified_at: "2026-12-27",
+          run: "42",
+        },
+        {
+          name: "empty",
+          conclusion: null,
+          commit: null,
+          verified_at: null,
+          run: null,
+        },
+        {
+          name: "unsafe",
+          conclusion: "success",
+          commit: "b9360f3",
+          verified_at: "2026-12-27",
+          run: "javascript:alert(1)",
+        },
+      ],
+    }),
+    branch: "cutver/release-main",
+  });
+
+  assert.match(
+    body,
+    /\| `verify` \| `success` \| `2026-12-27` \| \[View run\]\(https:\/\/github\.com\/Row0902\/engram-openbot-app\/actions\/runs\/52086808426\) \|/,
+  );
+  assert.ok(!body.includes("`https://github.com/Row0902/engram-openbot-app/actions/runs/52086808426`"));
+  assert.match(body, /\| `internal` \| `success` \| `2026-12-27` \| \[View run\]\(http:\/\/ci\.internal\/runs\/9\) \|/);
+  assert.match(body, /\| `parens` \| `success` \| `2026-12-27` \| \[View run\]\(https:\/\/example\.com\/runs\/1\(a%29\) \|/);
+  assert.match(body, /\| `numeric` \| `success` \| `2026-12-27` \| `42` \|/);
+  assert.match(body, /\| `empty` \| `pending` \| `-` \| `-` \|/);
+  assert.match(body, /\| `unsafe` \| `success` \| `2026-12-27` \| `javascript:alert\(1\)` \|/);
+});
