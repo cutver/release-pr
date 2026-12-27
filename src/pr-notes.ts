@@ -4,7 +4,7 @@ const TRAILING_UNRELEASED_PATTERN = /(?:\r?\n|^)#{2,3}\s+\[?Unreleased\]?[ \t]*$
 const FENCE_PATTERN = /^\s*(`{3,}|~{3,})/;
 const ATX_HEADING_PATTERN = /^(#{1,6})(\s+.*)$/;
 const LIST_ENTRY_PATTERN = /^\s*(?:[-*+]|\d+\.)\s+\S/;
-const MIN_PREVIEW_HEADING_LEVEL = 4;
+const MIN_PREVIEW_HEADING_LEVEL = 3;
 const MAX_HEADING_LEVEL = 6;
 
 export interface SanitizedNotesPreview {

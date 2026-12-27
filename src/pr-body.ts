@@ -82,15 +82,15 @@ function renderFilesUpdatedSection(plan: ReleasePlan): string {
   if (rows.length === 0) return "";
   const table = ["| File | Change |", "| :--- | :--- |", ...rows].join("\n");
   if (rows.length > COLLAPSE_FILES_THRESHOLD) {
-    return ["### Files updated", "", `<details>\n<summary>Files updated (${rows.length} files)</summary>\n\n${table}\n\n</details>`].join("\n");
+    return ["## Files updated", "", `<details>\n<summary>Files updated (${rows.length} files)</summary>\n\n${table}\n\n</details>`].join("\n");
   }
-  return ["### Files updated", "", table].join("\n");
+  return ["## Files updated", "", table].join("\n");
 }
 
 function renderPreflightTable(steps: readonly PlanPreflightStep[]): string {
   if (steps.length === 0) return "";
   return [
-    "#### Preflight",
+    "### Preflight",
     "",
     "| Step | Command | Status |",
     "| :--- | :--- | :--- |",
@@ -102,13 +102,13 @@ function renderPublishSteps(phases: readonly PlanPhase[]): string {
   const publishPhase = phases.find((phase) => phase.name === "publish");
   const steps = (publishPhase?.steps ?? []).filter((step) => !/^push branch\b/.test(step));
   if (steps.length === 0) return "";
-  return ["#### Publish steps", "", ...steps.map((step) => `- ${step}`)].join("\n");
+  return ["### Publish steps", "", ...steps.map((step) => `- ${step}`)].join("\n");
 }
 
 function renderArtifactsTable(artifacts: readonly PlanArtifact[]): string {
   if (artifacts.length === 0) return "";
   return [
-    "#### Artifacts",
+    "### Artifacts",
     "",
     "| Glob | At least | Matched | Description |",
     "| :--- | :--- | :--- | :--- |",
@@ -136,7 +136,7 @@ function formatGateRun(run: string | null | undefined): string {
 function renderGatesTable(gates: readonly PlanGate[]): string {
   if (gates.length === 0) return "";
   return [
-    "#### Gates",
+    "### Gates",
     "",
     "| Gate | Conclusion | Verified at | Run |",
     "| :--- | :--- | :--- | :--- |",
@@ -150,7 +150,7 @@ function renderGatesTable(gates: readonly PlanGate[]): string {
 function renderNeedsTable(needs: readonly PlanNeed[]): string {
   if (needs.length === 0) return "";
   return [
-    "#### Preconditions (`[needs]`)",
+    "### Preconditions (`[needs]`)",
     "",
     "| Phase | Kind | Name | Status |",
     "| :--- | :--- | :--- | :--- |",
@@ -159,7 +159,7 @@ function renderNeedsTable(needs: readonly PlanNeed[]): string {
 }
 
 function renderPhaseBSection(plan: ReleasePlan): string {
-  const header = `### On merge (Phase B)\n\nMerging this PR runs \`cutver release publish --tag ${plan.tag}\`.`;
+  const header = `## On merge (Phase B)\n\nMerging this PR runs \`cutver release publish --tag ${plan.tag}\`.`;
   const subsections = [
     renderPreflightTable(plan.preflight ?? []),
     renderPublishSteps(plan.phases ?? []),
@@ -185,7 +185,7 @@ function renderReleaseNotesSection(
   const preview = sanitizeNotesForPrPreview(plan.notes);
   if (!notesPath && !preview.text) return "";
 
-  const parts = ["### Release notes"];
+  const parts = ["## Release notes"];
   if (notesPath) {
     const editUrl = `../edit/${encodePathSegments(branch)}/${encodePathSegments(notesPath)}`;
     parts.push(
