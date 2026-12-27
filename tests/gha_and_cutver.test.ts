@@ -277,6 +277,7 @@ test("runAction routes invalid mode, publish noop, Phase B, and Phase A dry-run"
     );
     assert.equal(prepareDryRun.phase, "prepare");
     assert.equal(prepareDryRun.tag, "v0.2.0");
+    assert.equal(runGit(dir, ["config", "--local", "user.name"]).stdout, "Test");
   });
 });
 
