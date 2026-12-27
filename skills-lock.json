@@ -1,0 +1,89 @@
+{
+  "skills": {
+    "cutver-actions": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "3bb9521c844a3ac6744bff86fd780bfb391f54ba5f6711ceda7d951b016fcae1",
+      "skillPath": "skills/cutver-actions/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-changelog": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "a268604251815a7e64110128668f6ad42e1b4178fa826d72b83df608a5f09569",
+      "skillPath": "skills/cutver-changelog/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-containers": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "2c99e5cc88243449a0d686515645b930554594e9c007c25225bf69417243e9f1",
+      "skillPath": "skills/cutver-containers/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-doctor": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "83c1e8a85a81d2f3712491c92b768b0884e7e678f6c14663e76e01496c6252e7",
+      "skillPath": "skills/cutver-doctor/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-gates": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "e7bf476146ac627f4937323d9795e55ff1647e472852ce5551a037e2cf2ea316",
+      "skillPath": "skills/cutver-gates/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-init": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "cd77ceeca35e2332e2fd65af02e1b01333b12c3d9f845b0ccae91220c3b3ffd1",
+      "skillPath": "skills/cutver-init/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-install": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "5198291ed5190e34c91b6fcd1a03e8633f9f6341bf1c55479886f2a3fd3c4392",
+      "skillPath": "skills/cutver-install/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-mcp": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "68524179b22f4fdccf6bf700a47374592c1bd239550c8217a66ac3497cc78aa0",
+      "skillPath": "skills/cutver-mcp/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-open": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "706748e3431800f5a0dfed4bc793b1a9965d403b0fce12d7391f91978f0194d9",
+      "skillPath": "skills/cutver-open/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-plugins": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "16037a7557fe84ce2ade21a0d07066ef574a3655ad6d78c4eebb0ff0c50d32d6",
+      "skillPath": "skills/cutver-plugins/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-release": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "fc89022ba5160e7effd1406dcff88ed2c6ef231cb4750d1d12682f0d38033184",
+      "skillPath": "skills/cutver-release/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    },
+    "cutver-release-pr": {
+      "commit": "39671f032211dbfa926cc57d705347a634573aff",
+      "computedHash": "61afe8ec939ee2730162edccfb1809a41677decd0ed65e58966bbbf70ee2c619",
+      "skillPath": "skills/cutver-release-pr/SKILL.md",
+      "source": "cutver/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

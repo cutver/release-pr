@@ -1,0 +1,205 @@
+// Thin process drivers for the installed `cutver` CLI (`schemaVersion: 1`) and local `git`.
+
+import { spawnSync } from "node:child_process";
+
+import type { BumpResult, CutverDriver, GitCommandResult, PublishResult, ReleasePlan } from "#types";
+
+export interface CutverErrorParams {
+  readonly code: string;
+  readonly exitCode: number;
+  readonly message: string;
+}
+
+export class CutverError extends Error {
+  readonly code: string;
+  readonly exitCode: number;
+
+  constructor({ code, exitCode, message }: CutverErrorParams) {
+    super(message);
+    this.name = "CutverError";
+    this.code = code;
+    this.exitCode = exitCode;
+  }
+}
+
+interface ExecJsonOptions {
+  readonly stdinText?: string | null;
+  readonly acceptExit2?: boolean;
+}
+
+interface CutverErrorEnvelope {
+  readonly error?: {
+    readonly code?: string;
+    readonly exitCode?: number;
+    readonly message?: string;
+  };
+}
+
+export function runGit(
+  cwd: string,
+  args: readonly string[],
+  options: { readonly allowFailure?: boolean } = {},
+): GitCommandResult {
+  const allowFailure = options.allowFailure ?? false;
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.error) {
+    throw new Error(`Failed to execute git ${args.join(" ")}: ${result.error.message}`);
+  }
+  const stdout = (result.stdout ?? "").trim();
+  const stderr = (result.stderr ?? "").trim();
+  if (result.status !== 0 && !allowFailure) {
+    throw new Error(`git ${args.join(" ")} failed (exit ${result.status}): ${stderr || stdout}`);
+  }
+  return { status: result.status ?? 1, stdout, stderr };
+}
+
+function parseJsonContract<T extends { readonly schemaVersion?: number }>(
+  binary: string,
+  args: readonly string[],
+  stdout: string,
+): T {
+  let parsed: T;
+  try {
+    parsed = JSON.parse(stdout) as T;
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new CutverError({
+      code: "contract_parse",
+      exitCode: 1,
+      message: `Invalid JSON from '${binary} ${args.join(" ")}': ${detail}; stdout=${stdout}`,
+    });
+  }
+  if (parsed.schemaVersion !== 1) {
+    throw new CutverError({
+      code: "contract_version",
+      exitCode: 1,
+      message: `Unsupported cutver schemaVersion=${String(parsed.schemaVersion)} (expected 1)`,
+    });
+  }
+  return parsed;
+}
+
+function decodeError(stderr: string, exitCode: number, args: readonly string[]): CutverError {
+  try {
+    const parsed = JSON.parse(stderr) as CutverErrorEnvelope;
+    if (parsed.error?.code && parsed.error.message) {
+      return new CutverError({
+        code: parsed.error.code,
+        exitCode: parsed.error.exitCode ?? exitCode,
+        message: parsed.error.message,
+      });
+    }
+  } catch (parseErr) {
+    void parseErr;
+  }
+  return new CutverError({
+    code: "cli",
+    exitCode,
+    message: stderr || `cutver ${args.join(" ")} exited with code ${exitCode}`,
+  });
+}
+
+function invokeCutver(
+  spawnFn: typeof spawnSync,
+  binary: string,
+  root: string,
+  args: readonly string[],
+  stdinText: string | null = null,
+): GitCommandResult {
+  const fullArgs = ["--root", root, "--no-ci", ...args];
+  const result = spawnFn(binary, fullArgs, {
+    encoding: "utf8",
+    ...(stdinText !== null ? { input: stdinText } : {}),
+    stdio: [stdinText === null ? "ignore" : "pipe", "pipe", "pipe"],
+  });
+  if (result.error) {
+    throw new CutverError({
+      code: "spawn",
+      exitCode: 1,
+      message: `Failed to execute '${binary}': ${result.error.message}`,
+    });
+  }
+  return {
+    status: result.status ?? 1,
+    stdout: (result.stdout ?? "").trim(),
+    stderr: (result.stderr ?? "").trim(),
+  };
+}
+
+export function createCutverDriver(options: {
+  readonly binary?: string;
+  readonly root: string;
+  readonly spawnFn?: typeof spawnSync;
+}): CutverDriver {
+  const binary = options.binary ?? "cutver";
+  const spawnFn = options.spawnFn ?? spawnSync;
+  const { root } = options;
+
+  function execJson<T extends { readonly schemaVersion?: number }>(
+    args: readonly string[],
+    execOptions: ExecJsonOptions = {},
+  ): { readonly exitCode: number; readonly data: T } {
+    const res = invokeCutver(spawnFn, binary, root, args, execOptions.stdinText ?? null);
+    const isAcceptedExit = res.status === 0 || (execOptions.acceptExit2 === true && res.status === 2);
+    if (!isAcceptedExit) {
+      throw decodeError(res.stderr, res.status, args);
+    }
+    return { exitCode: res.status, data: parseJsonContract<T>(binary, args, res.stdout) };
+  }
+
+  function execText(args: readonly string[]): string {
+    const res = invokeCutver(spawnFn, binary, root, args);
+    if (res.status !== 0) {
+      throw decodeError(res.stderr, res.status, args);
+    }
+    return res.stdout;
+  }
+
+  return {
+    plan({ level = "auto", channel = "", skipPreflight = [] } = {}) {
+      const args = ["release", "plan", level];
+      if (channel) args.push("--channel", channel);
+      for (const step of skipPreflight) args.push("--skip-preflight", step);
+      args.push("--json");
+      return execJson<ReleasePlan>(args).data;
+    },
+
+    bumpLocalDeferred({ level = "auto", channel = "", skipPreflight = [], dryRun = false } = {}) {
+      const args = ["release", "bump", level, "--defer-publish", "--no-push"];
+      if (channel) args.push("--channel", channel);
+      for (const step of skipPreflight) args.push("--skip-preflight", step);
+      if (dryRun) args.push("--dry-run");
+      args.push("--json");
+      return execJson<BumpResult>(args).data;
+    },
+
+    promoteLocalDeferred({ channel = "", skipPreflight = [], dryRun = false } = {}) {
+      const args = ["release", "promote"];
+      if (channel) args.push(channel);
+      for (const step of skipPreflight) args.push("--skip-preflight", step);
+      args.push("--defer-publish", "--no-push");
+      if (dryRun) args.push("--dry-run");
+      args.push("--json");
+      return execJson<BumpResult>(args).data;
+    },
+
+    publish({ tag, commit, notesFile = null, requireGates = [], resume = false, dryRun = false }) {
+      const args = ["release", "publish", "--tag", tag];
+      if (commit) args.push("--commit", commit);
+      if (notesFile) args.push("--notes-file", notesFile);
+      for (const gate of requireGates) args.push("--require-gate", gate);
+      if (resume) args.push("--resume");
+      if (dryRun) args.push("--dry-run");
+      args.push("--json");
+      return execJson<PublishResult>(args).data;
+    },
+
+    changelogLatest() {
+      return execText(["changelog", "latest"]);
+    },
+  };
+}

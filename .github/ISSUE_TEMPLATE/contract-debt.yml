@@ -1,0 +1,50 @@
+name: Contract debt
+description: A documented guarantee or parity rule in cutver/release-pr that no automated check enforces.
+title: "[contract-debt]: "
+labels: ["contract-debt"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form when a promise in `action.yml`, `README.md`, `docs/architecture.md`, `docs/reference.md`,
+        or the `schemaVersion: 1` contract drifted from what code or tests enforce (for example: stale
+        `dist/index.js`, undocumented input/output, marker mismatch, or doc exceeding the 200-line ceiling).
+
+  - type: input
+    id: clause
+    attributes:
+      label: Which contract clause or documented fact
+      description: Quote the exact sentence, file path, and line or heading.
+      placeholder: "docs/architecture.md — marker format comment"
+    validations:
+      required: true
+
+  - type: textarea
+    id: observed
+    attributes:
+      label: What you observed instead
+      description: Command output, file excerpt, or test gap showing the rule is unenforced or untrue.
+    validations:
+      required: true
+
+  - type: textarea
+    id: keep
+    attributes:
+      label: Why the rule should stay
+      description: What breaks or becomes silently allowed if we remove the promise instead of enforcing it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: check
+    attributes:
+      label: The check that would have caught it
+      description: Exact test (e.g. in `tests/docs_contract.test.ts` or `tests/*.test.ts`), CI step, or review level (Enforced, Ratchet, Judgement, or Target).
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Related clauses, PR, or release where drift appeared. Optional.

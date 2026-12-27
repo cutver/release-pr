@@ -89,7 +89,7 @@ Requires **Cutver `v2.2.0` or newer** (which introduced `--no-push` on `release 
 | **One rolling Release PR** | Tracks a single branch per target (`cutver/release-<base>`, or `cutver/release-<base>-<channel>`), preserving the PR URL and review discussion if `patch` escalates to `minor` or `major`. |
 | **Human edits preserved** | When `[release_notes]` is enabled, Phase A carries forward reviewer edits to `.github/releases/<tag>.md` from the rolling branch across new pushes and version escalations. |
 | **No weakened gates** | `[preflight]`, `[hooks]`, `NO-BREAKING-CHANGE:`, `[gates]`, `[needs.publish]`, attestations, and `--resume` all execute unchanged through `cutver` itself. |
-| **Zero runtime dependencies** | Pure Node 24 ESM using built-in `fetch` and `node:child_process` — zero `node_modules`, zero bundler artifacts, fast startup, small supply-chain surface. |
+| **Zero runtime dependencies** | Strict TypeScript compiled via `@vercel/ncc` into `dist/index.js` on Node 24 — zero `dependencies`, zero `node_modules` at runtime, small supply-chain surface. |
 
 ---
 

@@ -106,19 +106,40 @@ In `mode: publish`, ordinary commits that are not merged Release PRs exit cleanl
 
 ---
 
-## 3. Prerelease Track (`alpha` / `beta` / `rc`)
+## 3. Custom Prerelease Channels & Promotion (`cutver >= v2.3.0`)
 
-Run a separate rolling Release PR on a prerelease channel without colliding with the stable track.
-Each channel gets its own rolling branch (`cutver/release-main-rc`):
+Run a separate prerelease track using any valid lowercase SemVer channel (`alpha`, `beta`, `rc`, `canary`, `preview`, `dev`) without colliding with stable:
 
 ```yaml
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Target promotion channel (e.g. beta, rc, stable)"
+        default: "stable"
+        required: true
+
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: cutver/setup@v1
+        with:
+          plugins: true
       - uses: cutver/release-pr@v1
         with:
-          channel: rc
+          mode: ${{ github.event_name == 'workflow_dispatch' && 'promote' || 'auto' }}
+          channel: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || '' }}
+          publish-any-channel: true
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-Pass `channel: stable` when promoting an active prerelease ladder to its stable version.
+`mode: promote` calls `cutver release promote <channel> --defer-publish --no-push --json` even when `HEAD` has zero commits past the current prerelease tag, keeping Cutver's forward-only SemVer guards. `publish-any-channel: true` lets the single `on: push` workflow publish any promoted channel PR on merge. Workspaces using `[[manifest]] glob`, Cargo inheritance, or `versioning = "independent"` work transparently, and `Files updated` collapses automatically above 15 entries.
 
 ---
 

@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MAX_DOC_LINES = 200;
 
-function collectDocs() {
+function collectDocs(): string[] {
   const docs = [path.join(REPO_ROOT, "README.md")];
   const docsDir = path.join(REPO_ROOT, "docs");
   if (fs.existsSync(docsDir)) {
@@ -23,9 +23,9 @@ function collectDocs() {
   return docs.sort();
 }
 
-function parseActionKeys(section) {
+function parseActionKeys(section: string): string[] {
   const lines = fs.readFileSync(path.join(REPO_ROOT, "action.yml"), "utf8").split(/\r?\n/);
-  const keys = [];
+  const keys: string[] = [];
   let active = false;
   for (const line of lines) {
     if (/^[a-zA-Z0-9_-]+:\s*$/.test(line)) {
@@ -34,7 +34,7 @@ function parseActionKeys(section) {
     }
     if (!active) continue;
     const match = /^  ([a-zA-Z0-9_-]+):\s*$/.exec(line);
-    if (match) keys.push(match[1]);
+    if (match?.[1]) keys.push(match[1]);
   }
   return keys;
 }
@@ -52,12 +52,12 @@ test("README and docs pages stay under the 200-line ceiling", () => {
 });
 
 test("every relative Markdown link in README and docs resolves to an existing file", () => {
-  const broken = [];
+  const broken: string[] = [];
   const linkPattern = /\]\(([^)]+)\)/g;
   for (const file of collectDocs()) {
     const text = fs.readFileSync(file, "utf8");
     for (const match of text.matchAll(linkPattern)) {
-      const target = match[1].trim();
+      const target = match[1]?.trim() ?? "";
       if (
         !target ||
         target.startsWith("#") ||
@@ -67,7 +67,7 @@ test("every relative Markdown link in README and docs resolves to an existing fi
       ) {
         continue;
       }
-      const [relPath] = target.split("#");
+      const [relPath = ""] = target.split("#");
       const resolved = path.resolve(path.dirname(file), relPath);
       if (!fs.existsSync(resolved)) {
         broken.push(`${path.relative(REPO_ROOT, file)} -> ${target}`);

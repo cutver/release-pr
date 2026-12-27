@@ -16,8 +16,9 @@ permissions:
 ```
 
 - **Default `GITHUB_TOKEN`**: sufficient to push the rolling branch, open/update the Release PR, and
-  push the release tag on merge — **unless** downstream workflows must trigger on that PR or tag, or
-  tag protection rules restrict `GITHUB_TOKEN`.
+  push the release tag on merge — **unless** downstream workflows must trigger on that PR or tag,
+  tag protection rules restrict `GITHUB_TOKEN`, or PR creation is blocked by repository policy
+  (enable `Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests`, or pass a GitHub App installation token in `token`).
 - **GitHub App installation token**: required when opening/updating the Release PR must trigger CI
   checks or pushing the release tag must trigger a downstream publish workflow. Unlike direct
   `workflow_dispatch` releases, Phase A never pushes to `main`, so the App does **not** need a branch
@@ -73,13 +74,16 @@ block an automated host. Phase B therefore resolves notes in this order:
 
 ---
 
-## Closing-Phase Gates & Recovery (`--resume`)
+## Closing-Phase Gates, PR Labels & Recovery (`--resume`)
 
 Phase B invokes `cutver release publish --tag <TAG> --commit <MERGE_SHA>` verbatim:
 
 - `[gates]` and `require-gate` inputs are verified before any tag is created.
 - `[needs.publish]`, `[publish].commands`, and `on_post_release` plugins run with Cutver's own
   attestations.
+- Only after `publish` succeeds (with `dry-run: false`) does the action swap the PR label from
+  `label` (`cutver:release`) to `published-label` (`cutver:released`). A failed publish leaves
+  `cutver:release` in place so pending `--resume` recovery stays visible.
 - If a downstream publish step fails after the tag is created, recover cleanly without re-tagging by
   running `cutver release publish --resume --tag <TAG> --commit <MERGE_SHA>`.
 

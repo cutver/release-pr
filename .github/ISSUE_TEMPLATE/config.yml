@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    about: A security defect in cutver/release-pr that affects tokens, permissions, or releases. Not a public issue.
+    url: https://github.com/cutver/release-pr/security/advisories/new

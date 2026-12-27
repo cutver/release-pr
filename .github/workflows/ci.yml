@@ -10,18 +10,26 @@ permissions:
 
 jobs:
   test:
-    name: Test (Node 24 + cutver)
+    name: Typecheck, Test & Build (Node 24 + cutver)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+          cache: "pnpm"
+
+      - run: pnpm install --frozen-lockfile
 
       - uses: cutver/setup@v1
         with:
           plugins: "true"
 
-      - name: Run test suite
-        run: npm test
+      - name: Run typecheck, tests, and bundle build
+        run: pnpm run check
+
+      - name: Verify committed dist bundle matches source
+        run: git diff --exit-code dist/
