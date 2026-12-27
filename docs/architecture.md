@@ -13,13 +13,13 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 - **Adapter owns forge state:** deciding whether a push is a merged Release PR, pushing one rolling
   branch, opening/updating the PR body and label, and forwarding the merged commit to `release publish`.
 - **Machine contract only:** every CLI invocation passes `--json --no-ci` and parses `schemaVersion: 1`
-  stdout payloads and structured stderr envelopes — never scraping human terminal prose.
+  stdout payloads and structured stderr envelopes, never scraping human terminal prose.
 
 ---
 
 ## Phase Routing & Clean No-Op Detection
 
-1. `src/index.mjs` resolves `HEAD` via `git rev-parse HEAD`.
+1. `src/action.ts` (bundled into `dist/index.js`) resolves `HEAD` via `git rev-parse HEAD`.
 2. In `mode: auto` or `mode: publish`, `findMergedReleasePr` queries GitHub for merged PRs associated
    with `HEAD`. A PR matches if its body contains a `cutver-release-pr` HTML metadata marker or if its
    head branch and label match the configured rolling track.
@@ -50,7 +50,7 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 | Module | Responsibility |
 | :--- | :--- |
 | [`src/main.ts`](../src/main.ts) | Bundled CLI entrypoint compiled by `@vercel/ncc` into [`dist/index.js`](../dist/index.js). |
-| [`src/action.ts`](../src/action.ts) | Action facade, input parsing, `auto`/`prepare`/`publish` routing, and output export. |
+| [`src/action.ts`](../src/action.ts) | Action facade, input parsing, `auto`/`prepare`/`promote`/`publish` routing, and output export. |
 | [`src/phase-a.ts`](../src/phase-a.ts) | `release plan`, clean no-op check, notes preservation/seeding, local deferred bump, rolling push, PR upsert. |
 | [`src/phase-b.ts`](../src/phase-b.ts) | Merged Release PR detection, notes file resolution (committed or `os.tmpdir()`), and `release publish`. |
 | [`src/cutver-config.ts`](../src/cutver-config.ts) | Read-only scanner for `[release_notes].dir` and `[git].tag_prefix` in `cutver.toml`. |
