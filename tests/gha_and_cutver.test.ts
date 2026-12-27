@@ -183,6 +183,9 @@ test("runAction routes invalid mode, publish noop, Phase B, and Phase A dry-run"
     async addLabel() {
       return;
     },
+    async removeLabel() {
+      return;
+    },
     async findMergedPrsForCommit() {
       return merged;
     },
@@ -215,6 +218,9 @@ test("runAction routes invalid mode, publish noop, Phase B, and Phase A dry-run"
         };
       },
       bumpLocalDeferred() {
+        return { schemaVersion: 1, released: false, version: "0.2.0", tag: "v0.2.0", commit: headSha };
+      },
+      promoteLocalDeferred() {
         return { schemaVersion: 1, released: false, version: "0.2.0", tag: "v0.2.0", commit: headSha };
       },
       publish({ tag }) {
@@ -313,6 +319,9 @@ test("Phase A strips trailing ## [Unreleased] when seeding release notes file", 
       async addLabel() {
         return;
       },
+      async removeLabel() {
+        return;
+      },
       async findMergedPrsForCommit() {
         return [];
       },
@@ -333,6 +342,9 @@ test("Phase A strips trailing ## [Unreleased] when seeding release notes file", 
       },
       bumpLocalDeferred() {
         return { schemaVersion: 1, released: true, version: "0.2.0", tag: "v0.2.0", commit: baseCommit };
+      },
+      promoteLocalDeferred() {
+        throw new Error("unused");
       },
       publish() {
         throw new Error("unused");

@@ -12,7 +12,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   mode:
-    description: 'Execution mode: "auto" (detect merged Release PR -> publish, else prepare), "prepare" (Phase A only), or "publish" (Phase B only)'
+    description: 'Execution mode: "auto" (detect merged Release PR -> publish, else prepare), "prepare" (Phase A only), "promote" (promote current prerelease via cutver release promote, requires >= v2.3.0), or "publish" (Phase B only)'
     required: false
     default: "auto"
   base-branch:
@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ""
   channel:
-    description: 'Optional prerelease channel: "", "alpha", "beta", "rc", or "stable"'
+    description: 'Optional SemVer release channel: "", "stable", or any valid lowercase prerelease identifier (alpha, beta, rc, canary, preview, dev, ...)'
     required: false
     default: ""
   bump:
@@ -32,9 +32,17 @@ inputs:
     required: false
     default: "cutver/release"
   label:
-    description: "Label applied to open Release PRs (created automatically if missing)"
+    description: "Pending label applied to open Release PRs (created automatically if missing)"
     required: false
     default: "cutver:release"
+  published-label:
+    description: 'Label applied after Phase B succeeds (replaces `label`; set "" to disable label transition)'
+    required: false
+    default: "cutver:released"
+  publish-any-channel:
+    description: 'When "true", Phase B publishes merged Release PR markers from any channel sharing `branch-prefix` and `base-branch` (useful with single-workflow promotion)'
+    required: false
+    default: "false"
   pr-title-prefix:
     description: "Prefix used for the Release PR title"
     required: false

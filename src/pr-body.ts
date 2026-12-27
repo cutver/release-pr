@@ -6,6 +6,7 @@ import type { PlanArtifact, PlanGate, PlanNeed, PlanPhase, PlanPreflightStep, Re
 
 const MARKER_PATTERN = /<!--\s*cutver-release-pr:v1\s+tag=([^\s]+)\s+branch=([^\s]+)\s*-->/;
 const COLLAPSE_ENTRY_THRESHOLD = 20;
+const COLLAPSE_FILES_THRESHOLD = 15;
 
 export function rollingBranchName(options: {
   readonly prefix?: string;
@@ -57,11 +58,12 @@ function renderWarningSection(blockerMessage: string | null, blockers: readonly 
   ].join("\n");
 }
 
-function renderSummaryTable(plan: ReleasePlan, baseBranch: string, branch: string): string {
+function renderSummaryTable(plan: ReleasePlan, baseBranch: string, branch: string, channel: string): string {
   const rows: string[] = [
     `| Version | \`${plan.current_version}\` -> \`${plan.next_version}\` |`,
     `| Tag | \`${plan.tag}\` |`,
   ];
+  if (channel) rows.push(`| Channel | \`${channel}\` |`);
   if (plan.floating_tag) rows.push(`| Floating tag | \`${plan.floating_tag}\` |`);
   rows.push(`| Target branch | \`${baseBranch}\` |`);
   rows.push(`| Rolling branch | \`${branch}\` |`);
@@ -78,7 +80,11 @@ function renderFilesUpdatedSection(plan: ReleasePlan): string {
     rows.push(`| \`${plan.changelog.path}\` | Prepend \`${plan.changelog.prepends}\` |`);
   }
   if (rows.length === 0) return "";
-  return ["### Files updated", "", "| File | Change |", "| :--- | :--- |", ...rows].join("\n");
+  const table = ["| File | Change |", "| :--- | :--- |", ...rows].join("\n");
+  if (rows.length > COLLAPSE_FILES_THRESHOLD) {
+    return ["### Files updated", "", `<details>\n<summary>Files updated (${rows.length} files)</summary>\n\n${table}\n\n</details>`].join("\n");
+  }
+  return ["### Files updated", "", table].join("\n");
 }
 
 function renderPreflightTable(steps: readonly PlanPreflightStep[]): string {
@@ -201,6 +207,7 @@ interface TemplateContext {
   readonly plan: ReleasePlan;
   readonly baseBranch: string;
   readonly branch: string;
+  readonly channel: string;
   readonly notesPath: string | null;
   readonly blockerMessage: string | null;
   readonly warningSection: string;
@@ -219,6 +226,7 @@ function buildTemplateVariables(ctx: TemplateContext): Record<string, string> {
     next_version: plan.next_version,
     level: plan.level,
     tag: plan.tag,
+    channel: ctx.channel,
     floating_tag: plan.floating_tag ?? "",
     branch: ctx.baseBranch,
     commit: plan.commit ?? "",
@@ -246,6 +254,7 @@ function buildTemplateVariables(ctx: TemplateContext): Record<string, string> {
 export interface RenderPrBodyOptions {
   readonly plan: ReleasePlan;
   readonly branch: string;
+  readonly channel?: string;
   readonly notesPath?: string | null;
   readonly blockerMessage?: string | null;
   readonly root?: string | null;
@@ -255,6 +264,7 @@ export interface RenderPrBodyOptions {
 export function renderPrBody({
   plan,
   branch,
+  channel = "",
   notesPath = null,
   blockerMessage = null,
   root = null,
@@ -263,7 +273,7 @@ export function renderPrBody({
   const baseBranch = plan.branch ?? "main";
   const marker = buildMarker({ tag: plan.tag, branch });
   const warningSection = renderWarningSection(blockerMessage, plan.blockers ?? []);
-  const summaryTable = renderSummaryTable(plan, baseBranch, branch);
+  const summaryTable = renderSummaryTable(plan, baseBranch, branch, channel);
   const filesUpdatedSection = renderFilesUpdatedSection(plan);
   const phaseBSection = renderPhaseBSection(plan);
   const releaseNotesSection = renderReleaseNotesSection(plan, baseBranch, branch, notesPath);
@@ -275,6 +285,7 @@ export function renderPrBody({
       plan,
       baseBranch,
       branch,
+      channel,
       notesPath,
       blockerMessage,
       warningSection,

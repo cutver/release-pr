@@ -17,6 +17,7 @@ import type {
 } from "#types";
 
 const SILENT_LOGGER: ActionLogger = { info() {}, notice() {}, warning() {} };
+const PUBLISHED_LABEL_COLOR = "0969da";
 
 export interface FindMergedReleasePrOptions {
   readonly github: GitHubClient;
@@ -25,6 +26,7 @@ export interface FindMergedReleasePrOptions {
   readonly branchPrefix?: string;
   readonly channel?: string;
   readonly label?: string;
+  readonly publishAnyChannel?: boolean;
 }
 
 export interface MergedReleasePrMatch {
@@ -32,17 +34,32 @@ export interface MergedReleasePrMatch {
   readonly marker: ReleasePrMarker | null;
 }
 
+function matchesTrackBranch(
+  branch: string | undefined,
+  expectedBranch: string,
+  baseTrackBranch: string,
+  publishAnyChannel: boolean,
+): boolean {
+  if (!branch) return false;
+  if (!publishAnyChannel) return branch === expectedBranch;
+  return branch === baseTrackBranch || branch.startsWith(`${baseTrackBranch}-`);
+}
+
 function isMatchingReleasePr(
   pr: GitHubPullRequest,
   expectedBranch: string,
+  baseTrackBranch: string,
   label: string,
+  publishAnyChannel: boolean,
 ): MergedReleasePrMatch | null {
   const marker = parseMarker(pr.body);
   if (marker) {
-    return marker.branch === expectedBranch ? { pr, marker } : null;
+    return matchesTrackBranch(marker.branch, expectedBranch, baseTrackBranch, publishAnyChannel)
+      ? { pr, marker }
+      : null;
   }
   const hasLabel = Array.isArray(pr.labels) && pr.labels.some((item) => item?.name === label);
-  const matchesBranch = pr.head?.ref === expectedBranch;
+  const matchesBranch = matchesTrackBranch(pr.head?.ref, expectedBranch, baseTrackBranch, publishAnyChannel);
   return matchesBranch && hasLabel ? { pr, marker: null } : null;
 }
 
@@ -53,12 +70,14 @@ export async function findMergedReleasePr({
   branchPrefix = "cutver/release",
   channel = "",
   label = "cutver:release",
+  publishAnyChannel = false,
 }: FindMergedReleasePrOptions): Promise<MergedReleasePrMatch | null> {
+  const baseTrackBranch = rollingBranchName({ prefix: branchPrefix, baseBranch });
   const expectedBranch = rollingBranchName({ prefix: branchPrefix, baseBranch, channel });
   const prs = await github.findMergedPrsForCommit(commitSha);
   for (const pr of prs) {
     if (pr.base?.ref && pr.base.ref !== baseBranch) continue;
-    const match = isMatchingReleasePr(pr, expectedBranch, label);
+    const match = isMatchingReleasePr(pr, expectedBranch, baseTrackBranch, label, publishAnyChannel);
     if (match) return match;
   }
   return null;
@@ -74,7 +93,23 @@ export interface PhaseBOptions {
   readonly gitUserEmail?: string;
   readonly dryRun?: boolean;
   readonly cutver: CutverDriver;
+  readonly github?: GitHubClient;
+  readonly label?: string;
+  readonly publishedLabel?: string;
   readonly log?: ActionLogger;
+}
+
+async function transitionReleasePrLabels(
+  github: GitHubClient | undefined,
+  prNumber: number | undefined,
+  pendingLabel: string,
+  publishedLabel: string,
+): Promise<void> {
+  if (!github || !prNumber || !publishedLabel) return;
+  await github.addLabel(prNumber, publishedLabel, PUBLISHED_LABEL_COLOR);
+  if (pendingLabel && pendingLabel !== publishedLabel) {
+    await github.removeLabel(prNumber, pendingLabel);
+  }
 }
 
 function escapeRegex(value: string): string {
@@ -136,6 +171,9 @@ export async function runPhaseB({
   gitUserEmail = "cutver-release[bot]@users.noreply.github.com",
   dryRun = false,
   cutver,
+  github,
+  label = "cutver:release",
+  publishedLabel = "cutver:released",
   log = SILENT_LOGGER,
 }: PhaseBOptions): Promise<ActionOutcome> {
   const tagPrefix = readTagPrefix(root);
@@ -162,6 +200,10 @@ export async function runPhaseB({
     result = cutver.publish({ tag, commit: commitSha, notesFile, requireGates, resume, dryRun });
   } finally {
     cleanup();
+  }
+
+  if (!dryRun) {
+    await transitionReleasePrLabels(github, mergedPr.number, label, publishedLabel);
   }
 
   log.info(

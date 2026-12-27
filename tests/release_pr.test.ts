@@ -1,6 +1,7 @@
 // Unit and real-git E2E tests for `cutver/release-pr` (Phase A + Phase B + note preservation).
 
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,6 +20,8 @@ function resolveCutverBinary(): string {
   if (process.env.CUTVER_BIN && fs.existsSync(process.env.CUTVER_BIN)) {
     return process.env.CUTVER_BIN;
   }
+  const probe = spawnSync("cutver", ["--version"], { encoding: "utf8" });
+  if (!probe.error && probe.status === 0) return "cutver";
   const exe = process.platform === "win32" ? "cutver.exe" : "cutver";
   const sibling = path.resolve(TESTS_DIR, "..", "..", "cutver", "target", "debug", exe);
   if (fs.existsSync(sibling)) return sibling;
@@ -153,6 +156,10 @@ function createFakeGitHub(): FakeGitHub {
       const pr = openPrs.find((item) => item.number === number);
       if (pr) pr.labels.push({ name: label });
       labelsAdded.push({ number, label });
+    },
+    async removeLabel(number, label) {
+      const pr = openPrs.find((item) => item.number === number);
+      if (pr) pr.labels = pr.labels.filter((item) => item.name !== label);
     },
     async findMergedPrsForCommit(sha) {
       return mergedByCommit.get(sha) ?? [];

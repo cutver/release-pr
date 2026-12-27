@@ -37,6 +37,9 @@ function makeStubGitHub(mergedPrs: readonly GitHubPullRequest[]): GitHubClient {
     async addLabel() {
       return;
     },
+    async removeLabel() {
+      return;
+    },
     async findMergedPrsForCommit() {
       return mergedPrs;
     },
@@ -49,6 +52,9 @@ function makeStubCutver(publishResult: PublishResult): CutverDriver {
       throw new Error("unused");
     },
     bumpLocalDeferred() {
+      throw new Error("unused");
+    },
+    promoteLocalDeferred() {
       throw new Error("unused");
     },
     publish() {

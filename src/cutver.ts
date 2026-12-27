@@ -177,6 +177,16 @@ export function createCutverDriver(options: {
       return execJson<BumpResult>(args).data;
     },
 
+    promoteLocalDeferred({ channel = "", skipPreflight = [], dryRun = false } = {}) {
+      const args = ["release", "promote"];
+      if (channel) args.push(channel);
+      for (const step of skipPreflight) args.push("--skip-preflight", step);
+      args.push("--defer-publish", "--no-push");
+      if (dryRun) args.push("--dry-run");
+      args.push("--json");
+      return execJson<BumpResult>(args).data;
+    },
+
     publish({ tag, commit, notesFile = null, requireGates = [], resume = false, dryRun = false }) {
       const args = ["release", "publish", "--tag", tag];
       if (commit) args.push("--commit", commit);

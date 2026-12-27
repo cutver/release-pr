@@ -7,7 +7,15 @@ import { readReleaseNotesDir } from "#cutver-config";
 import { runGit } from "#cutver";
 import { parseMarker, renderPrBody, renderPrTitle, rollingBranchName } from "#pr-body";
 import { stripTrailingUnreleased } from "#pr-notes";
-import type { ActionLogger, ActionOutcome, CutverDriver, GitHubClient, GitHubPullRequest, ReleasePlan } from "#types";
+import type {
+  ActionLogger,
+  ActionOutcome,
+  BumpResult,
+  CutverDriver,
+  GitHubClient,
+  GitHubPullRequest,
+  ReleasePlan,
+} from "#types";
 
 const SILENT_LOGGER: ActionLogger = { info() {}, notice() {}, warning() {} };
 
@@ -15,6 +23,7 @@ export interface PhaseAOptions {
   readonly root: string;
   readonly baseBranch: string;
   readonly channel?: string;
+  readonly promote?: boolean;
   readonly bump?: string;
   readonly branchPrefix?: string;
   readonly label?: string;
@@ -28,6 +37,42 @@ export interface PhaseAOptions {
   readonly cutver: CutverDriver;
   readonly github: GitHubClient;
   readonly log?: ActionLogger;
+}
+
+function resolveRollingChannel(channel: string, promote: boolean): string {
+  return promote && channel === "stable" ? "" : channel;
+}
+
+function executeDeferredCut(params: {
+  readonly cutver: CutverDriver;
+  readonly promote: boolean;
+  readonly level: string;
+  readonly channel: string;
+  readonly skipPreflight: readonly string[];
+  readonly dryRun: boolean;
+  readonly root: string;
+  readonly startHead: string;
+}): BumpResult {
+  try {
+    if (params.promote) {
+      return params.cutver.promoteLocalDeferred({
+        channel: params.channel,
+        skipPreflight: params.skipPreflight,
+        dryRun: params.dryRun,
+      });
+    }
+    return params.cutver.bumpLocalDeferred({
+      level: params.level,
+      channel: params.channel,
+      skipPreflight: params.skipPreflight,
+      dryRun: params.dryRun,
+    });
+  } catch (err) {
+    if (!params.dryRun) {
+      runGit(params.root, ["reset", "--hard", params.startHead], { allowFailure: true });
+    }
+    throw err;
+  }
 }
 
 function hasReleasableBump(root: string, plan: ReleasePlan): boolean {
@@ -168,6 +213,7 @@ export async function runPhaseA({
   root,
   baseBranch,
   channel = "",
+  promote = false,
   bump = "auto",
   branchPrefix = "cutver/release",
   label = "cutver:release",
@@ -182,13 +228,18 @@ export async function runPhaseA({
   github,
   log = SILENT_LOGGER,
 }: PhaseAOptions): Promise<ActionOutcome> {
-  const plan = cutver.plan({ level: bump, channel, skipPreflight });
-  if (!hasReleasableBump(root, plan)) {
+  const effectiveChannel = promote ? channel || "stable" : channel;
+  const plan = cutver.plan({ level: bump, channel: effectiveChannel, skipPreflight });
+  if (!promote && !hasReleasableBump(root, plan)) {
     log.notice("No releasable commits since last release; skipping Release PR.");
     return buildNoopOutcome(plan.current_version ?? "", plan.commit ?? "");
   }
 
-  const branch = rollingBranchName({ prefix: branchPrefix, baseBranch, channel });
+  const branch = rollingBranchName({
+    prefix: branchPrefix,
+    baseBranch,
+    channel: resolveRollingChannel(effectiveChannel, promote),
+  });
   const title = renderPrTitle({ prefix: prTitlePrefix, tag: plan.tag });
   const existingPr = await github.findOpenPr({ headBranch: branch, baseBranch });
   const previousTag = parseMarker(existingPr?.body)?.tag ?? null;
@@ -217,15 +268,16 @@ export async function runPhaseA({
         })
       : null;
 
-  let bumpResult;
-  try {
-    bumpResult = cutver.bumpLocalDeferred({ level: bump, channel, skipPreflight, dryRun });
-  } catch (err) {
-    if (!dryRun) {
-      runGit(root, ["reset", "--hard", startHead], { allowFailure: true });
-    }
-    throw err;
-  }
+  const bumpResult = executeDeferredCut({
+    cutver,
+    promote,
+    level: bump,
+    channel: effectiveChannel,
+    skipPreflight,
+    dryRun,
+    root,
+    startHead,
+  });
 
   if (!bumpResult.released && !dryRun) {
     return buildNoopOutcome(bumpResult.version ?? "", bumpResult.commit ?? "", bumpResult.tag ?? "", branch);
@@ -235,6 +287,7 @@ export async function runPhaseA({
   const body = renderPrBody({
     plan,
     branch,
+    channel: effectiveChannel,
     notesPath: resolveNotesPathForBody(root, seededNotesPath, notesRelPath),
     root,
     templatePath: prBodyTemplate,

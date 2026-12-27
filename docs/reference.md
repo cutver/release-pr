@@ -9,12 +9,14 @@ Complete reference for every input and output declared in [`action.yml`](../acti
 | Input | Default | Description |
 | :--- | :--- | :--- |
 | `token` | `${{ github.token }}` | GitHub token with `contents: write` and `pull-requests: write`. |
-| `mode` | `auto` | Execution mode: `auto` (detect merged Release PR -> publish, else prepare), `prepare` (Phase A only), or `publish` (Phase B only). |
+| `mode` | `auto` | Execution mode: `auto` (detect merged Release PR -> publish, else prepare), `prepare` (Phase A only), `promote` (promote current prerelease via `cutver release promote`, requires `>= v2.3.0`), or `publish` (Phase B only). |
 | `base-branch` | `GITHUB_REF_NAME` / `main` | Target release branch to plan against and open Release PRs into. |
-| `channel` | `""` | Optional prerelease channel (`""`, `alpha`, `beta`, `rc`, or `stable`). Appends `-<channel>` to the rolling branch name. |
+| `channel` | `""` | Optional SemVer release channel (`""`, `stable`, or any lowercase identifier such as `alpha`, `beta`, `rc`, `canary`, `preview`, `dev`). Validated before touching Git or GitHub. |
 | `bump` | `auto` | SemVer bump level forwarded to `cutver release plan` and `cutver release bump` (`auto`, `patch`, `minor`, `major`). |
 | `branch-prefix` | `cutver/release` | Prefix for the rolling Release PR branch (`<prefix>-<base>` or `<prefix>-<base>-<channel>`). |
-| `label` | `cutver:release` | Label applied to newly opened Release PRs (created automatically if absent). |
+| `label` | `cutver:release` | Pending label applied to newly opened Release PRs (created automatically if absent). |
+| `published-label` | `cutver:released` | Label applied after Phase B publishes cleanly, replacing `label`. Set `""` to disable label transition. |
+| `publish-any-channel` | `false` | When `true`, Phase B matches merged PR markers from any channel sharing `branch-prefix` and `base-branch` (recommended for single-workflow promotion). |
 | `pr-title-prefix` | `chore(release):` | Prefix for the Release PR title (`<prefix> <tag>`). |
 | `pr-body-template` | `""` | Optional path to a custom Release PR body template (auto-discovers `.github/templates/cutver/RELEASE_PR.md` when unset; fails loudly if an explicit path is missing). |
 | `seed-release-notes` | `true` | When `true` and `[release_notes]` is configured in `cutver.toml`, seeds `.github/releases/<tag>.md` from `plan.notes` if missing while preserving human edits. |

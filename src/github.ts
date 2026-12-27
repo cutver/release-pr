@@ -7,6 +7,8 @@ interface RequestOptions {
   readonly allow422?: boolean;
 }
 
+const DEFAULT_PENDING_LABEL_COLOR = "10b981";
+
 const PR_CREATION_FORBIDDEN_SNIPPET = "GitHub Actions is not permitted to create or approve pull requests";
 const PR_CREATION_REMEDIATION =
   'Action required: enable "Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests", or pass a GitHub App installation token via the `token` input when downstream workflows also need to trigger.';
@@ -115,26 +117,36 @@ export function createGitHubClient({
       return updated;
     },
 
-    async ensureLabel(name) {
+    async ensureLabel(name, color = DEFAULT_PENDING_LABEL_COLOR) {
       if (!name) return;
       await request(
         "POST",
         `/repos/${owner}/${repo}/labels`,
         {
           name,
-          color: "10b981",
+          color,
           description: "Managed by cutver/release-pr",
         },
         { allow422: true },
       );
     },
 
-    async addLabel(prNumber, label) {
+    async addLabel(prNumber, label, color) {
       if (!label) return;
-      await this.ensureLabel(label);
+      await this.ensureLabel(label, color);
       await request("POST", `/repos/${owner}/${repo}/issues/${prNumber}/labels`, {
         labels: [label],
       });
+    },
+
+    async removeLabel(prNumber, label) {
+      if (!label) return;
+      await request(
+        "DELETE",
+        `/repos/${owner}/${repo}/issues/${prNumber}/labels/${encodeURIComponent(label)}`,
+        undefined,
+        { allow404: true },
+      );
     },
 
     async findMergedPrsForCommit(commitSha) {

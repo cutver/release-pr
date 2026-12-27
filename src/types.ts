@@ -2,7 +2,7 @@
 
 export type EnvMap = Readonly<Record<string, string | undefined>>;
 
-export type ActionMode = "auto" | "prepare" | "publish";
+export type ActionMode = "auto" | "prepare" | "promote" | "publish";
 
 export type ActionPhase = "prepare" | "publish" | "noop";
 
@@ -51,6 +51,14 @@ export interface PlanNeed {
   readonly status: string;
 }
 
+export interface PackagePlan {
+  readonly name: string;
+  readonly manifest: string;
+  readonly from: string;
+  readonly to: string;
+  readonly tag: string;
+}
+
 export interface ReleasePlan {
   readonly schemaVersion?: number;
   readonly read_only?: boolean;
@@ -65,6 +73,7 @@ export interface ReleasePlan {
   readonly notes?: string | undefined;
   readonly changelog?: PlanChangelog | null | undefined;
   readonly manifests?: readonly PlanManifest[] | undefined;
+  readonly packages?: readonly PackagePlan[] | undefined;
   readonly preflight?: readonly PlanPreflightStep[] | undefined;
   readonly phases?: readonly PlanPhase[] | undefined;
   readonly artifacts?: readonly PlanArtifact[] | undefined;
@@ -109,6 +118,11 @@ export interface CutverDriver {
     skipPreflight?: readonly string[];
     dryRun?: boolean;
   }): BumpResult;
+  promoteLocalDeferred(options?: {
+    channel?: string;
+    skipPreflight?: readonly string[];
+    dryRun?: boolean;
+  }): BumpResult;
   publish(options: {
     tag: string;
     commit?: string;
@@ -146,8 +160,9 @@ export interface GitHubClient {
     baseBranch: string;
   }): Promise<GitHubPullRequest>;
   updatePr(options: { number: number; title: string; body: string }): Promise<GitHubPullRequest>;
-  ensureLabel(name: string): Promise<void>;
-  addLabel(prNumber: number, label: string): Promise<void>;
+  ensureLabel(name: string, color?: string): Promise<void>;
+  addLabel(prNumber: number, label: string, color?: string): Promise<void>;
+  removeLabel(prNumber: number, label: string): Promise<void>;
   findMergedPrsForCommit(commitSha: string): Promise<readonly GitHubPullRequest[]>;
 }
 
