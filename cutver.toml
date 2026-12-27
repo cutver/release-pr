@@ -1,6 +1,9 @@
 # cutver.toml - release orchestration configuration
 # For full documentation, see https://github.com/cutver/cutver
 
+[version]
+current_source = "package.json"
+
 [[manifest]]
 path = "package.json"
 kind = "json"
@@ -21,7 +24,7 @@ template_file = ".github/templates/cutver/RELEASE.md"
 [git]
 tag_prefix = "v"
 require_clean_tree = true
-commit_message = "chore(release): v{{ version }} [skip ci]"
+commit_message = "chore(release): v{{ version }}"
 require_branch = "main"
 floating_major_tag = true
 
@@ -33,6 +36,10 @@ description = "bundled action entrypoint"
 
 [publish]
 push = true
+default_timeout = 300
+
+[needs.publish]
+env = ["GITHUB_TOKEN", "GITHUB_REPOSITORY"]
 
 # `cutver release publish` dispatches `on_post_release` to create a draft GitHub Release;
 # the workflow promotes it only after publish succeeds. Requires the plugin-enabled CLI.
