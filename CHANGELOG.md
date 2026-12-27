@@ -1,3 +1,22 @@
+## v1.2.0 — 2026-12-27
+
+### ✨ Features
+- **release-pr**: promote body to H2, fix dry-run identity, dogfood release-pr, bump github-publish 0.3.0 in [#7](https://github.com/cutver/release-pr/pull/7) ([0f6b7eb](https://github.com/cutver/release-pr/commit/0f6b7ebb763f91d0309c6954cdab70ea43092008)) by @Row0902
+
+### 🐛 Fixes
+- **pr-body**: render HTTP(S) gate run URLs as clickable links in [#6](https://github.com/cutver/release-pr/pull/6) ([7b8c747](https://github.com/cutver/release-pr/commit/7b8c7479ac53a99efe433f5bc2975226b5fa7c9a)) by @Row0902
+
+### 📚 Documentation
+- **readme**: update README for v1.1.0 promote, channels, and templates in [#5](https://github.com/cutver/release-pr/pull/5) ([16d62e2](https://github.com/cutver/release-pr/commit/16d62e259f018b12dcfe6d4ab39f3c4ba7b042f2)) by @Row0902
+
+### 🛠️ Maintenance
+- **plugins**: bump github-publish pin to 0.3.1 in [#9](https://github.com/cutver/release-pr/pull/9) ([95948e8](https://github.com/cutver/release-pr/commit/95948e8f505742c5c6d664f640374f3d24e93342)) by @Row0902
+- **release**: upgrade checkout and setup-node to v7 in [#8](https://github.com/cutver/release-pr/pull/8) ([d1880c5](https://github.com/cutver/release-pr/commit/d1880c5b0def60aa3b4305a96e4bed8330e89a65)) by @Row0902
+
+### 👥 Contributors
+@Row0902
+
+[Compare v1.1.0...v1.2.0](https://github.com/cutver/release-pr/compare/v1.1.0...v1.2.0)
 ## v1.1.0 — 2026-12-27
 
 ### ✨ Features
