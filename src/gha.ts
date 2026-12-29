@@ -41,6 +41,13 @@ export function setOutput(name: string, value: unknown, env: EnvMap = process.en
   fs.appendFileSync(outputPath, payload, "utf8");
 }
 
+export function appendStepSummary(markdown: string, env: EnvMap = process.env): void {
+  const summaryPath = env.GITHUB_STEP_SUMMARY;
+  if (!summaryPath || !markdown) return;
+  const content = markdown.endsWith("\n") ? markdown : `${markdown}\n`;
+  fs.appendFileSync(summaryPath, content, "utf8");
+}
+
 export function info(message: string): void {
   process.stdout.write(`${message}\n`);
 }

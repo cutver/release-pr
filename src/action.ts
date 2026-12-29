@@ -82,6 +82,32 @@ function readActionConfig(env: EnvMap): ActionConfig {
   };
 }
 
+function formatStepSummary(outcome: ActionOutcome): string {
+  const cell = (value: string): string => (value ? `\`${value}\`` : "-");
+  const prCell = outcome.prNumber
+    ? outcome.prUrl
+      ? `[#${outcome.prNumber}](${outcome.prUrl})`
+      : `#${outcome.prNumber}`
+    : "-";
+  const rows: readonly [string, string][] = [
+    ["Phase", `\`${outcome.phase}\``],
+    ["Version", cell(outcome.version)],
+    ["Tag", cell(outcome.tag)],
+    ["Branch", cell(outcome.prBranch)],
+    ["PR", prCell],
+    ["Commit", cell(outcome.commit)],
+    ["Released", `\`${outcome.released ? "true" : "false"}\``],
+  ];
+  return [
+    "### Cutver Release PR",
+    "",
+    "| Field | Value |",
+    "| :--- | :--- |",
+    ...rows.map(([field, value]) => `| ${field} | ${value} |`),
+    "",
+  ].join("\n");
+}
+
 function exportOutcome(outcome: ActionOutcome, env: EnvMap): void {
   gha.setOutput("phase", outcome.phase, env);
   gha.setOutput("pr-number", outcome.prNumber, env);
@@ -171,6 +197,7 @@ export async function runAction(env: EnvMap = process.env, ports: ActionPorts = 
     createGitHubClient({ token: config.token, repository: config.repository, apiUrl: config.apiUrl });
   const headSha = ports.headSha ?? resolveHeadCommit(config.root);
   const outcome = await resolveOutcome(config, cutver, github, headSha);
+  gha.appendStepSummary(formatStepSummary(outcome), env);
   exportOutcome(outcome, env);
   return outcome;
 }

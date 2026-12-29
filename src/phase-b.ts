@@ -17,7 +17,7 @@ import type {
 } from "#types";
 
 const SILENT_LOGGER: ActionLogger = { info() {}, notice() {}, warning() {} };
-const PUBLISHED_LABEL_COLOR = "0969da";
+const PUBLISHED_LABEL_COLOR = "196942";
 
 export interface FindMergedReleasePrOptions {
   readonly github: GitHubClient;
@@ -135,6 +135,7 @@ function resolvePublishNotesFile(
   root: string,
   tag: string,
   cutver: CutverDriver,
+  log: ActionLogger,
 ): { readonly notesFile: string | null; cleanup(): void } {
   const notesDir = readReleaseNotesDir(root) ?? ".github/releases";
   const candidate = path.join(root, notesDir, `${tag}.md`);
@@ -156,7 +157,10 @@ function resolvePublishNotesFile(
       };
     }
   } catch (changelogErr) {
-    void changelogErr;
+    const reason = changelogErr instanceof Error ? changelogErr.message : String(changelogErr);
+    log.warning(
+      `Failed to render changelog notes for ${tag} (${reason}); proceeding with publish without a generated notes file.`,
+    );
   }
   return { notesFile: null, cleanup() {} };
 }
@@ -193,7 +197,7 @@ export async function runPhaseB({
     allowFailure: true,
   });
   const resume = tagTarget.status === 0 && tagTarget.stdout === commitSha;
-  const { notesFile, cleanup } = resolvePublishNotesFile(root, tag, cutver);
+  const { notesFile, cleanup } = resolvePublishNotesFile(root, tag, cutver, log);
 
   let result;
   try {

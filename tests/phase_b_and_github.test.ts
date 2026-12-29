@@ -334,3 +334,41 @@ test("createGitHubClient validates inputs and handles REST lifecycle endpoints",
   assert.deepEqual(await client.findMergedPrsForCommit("missing"), []);
   assert.ok(calls.length >= 6);
 });
+
+test("runPhaseB emits a warning when changelogLatest fails during publish notes resolution", async () => {
+  const repo = makeTempGitRepo('[git]\ntag_prefix = "v"\n');
+  const warnings: string[] = [];
+  let capturedNotesFile: string | null | undefined;
+  try {
+    await runPhaseB({
+      root: repo.root,
+      commitSha: COMMIT_SHA,
+      mergedPr: { number: 40, title: "chore(release): v1.2.3", head: { ref: "cutver/release-main" } },
+      marker: { tag: "v1.2.3", branch: "cutver/release-main" },
+      dryRun: true,
+      cutver: {
+        ...makeStubCutver({ tag: "v1.2.3", commit: COMMIT_SHA, dry_run: true }),
+        publish({ tag, notesFile }) {
+          capturedNotesFile = notesFile;
+          return { tag, commit: COMMIT_SHA, dry_run: true };
+        },
+        changelogLatest() {
+          throw new Error("changelog CLI failed");
+        },
+      },
+      log: {
+        info() {},
+        notice() {},
+        warning(message) {
+          warnings.push(message);
+        },
+      },
+    });
+    assert.equal(capturedNotesFile, null);
+    assert.equal(warnings.length, 1);
+    assert.match(warnings[0] ?? "", /changelog CLI failed/);
+    assert.match(warnings[0] ?? "", /without a generated notes file/i);
+  } finally {
+    repo.cleanup();
+  }
+});

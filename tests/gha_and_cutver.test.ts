@@ -84,6 +84,23 @@ test("gha input parsing, output serialization, and annotation escaping work dete
   }
 });
 
+test("gha.appendStepSummary appends markdown with trailing newline and no-ops when unset", () => {
+  withTempDir((dir) => {
+    const summaryFile = path.join(dir, "step_summary.md");
+
+    gha.appendStepSummary("ignored when unset", {});
+    gha.appendStepSummary("ignored when empty path", { GITHUB_STEP_SUMMARY: "" });
+    assert.equal(fs.existsSync(summaryFile), false);
+
+    gha.appendStepSummary("", { GITHUB_STEP_SUMMARY: summaryFile });
+    assert.equal(fs.existsSync(summaryFile), false);
+
+    gha.appendStepSummary("first line", { GITHUB_STEP_SUMMARY: summaryFile });
+    gha.appendStepSummary("second line\n", { GITHUB_STEP_SUMMARY: summaryFile });
+    assert.equal(fs.readFileSync(summaryFile, "utf8"), "first line\nsecond line\n");
+  });
+});
+
 test("cutver-config reads release_notes.dir and git.tag_prefix with comments and quoting", () => {
   withTempDir((dir) => {
     assert.equal(readReleaseNotesDir(dir), null);
@@ -203,6 +220,7 @@ test("runAction routes invalid mode, publish noop, Phase B, and Phase A dry-run"
     runGit(dir, ["commit", "-q", "-m", "feat: init"]);
     const headSha = runGit(dir, ["rev-parse", "HEAD"]).stdout;
     const outputFile = path.join(dir, "out.txt");
+    const summaryFile = path.join(dir, "summary.md");
 
     const stubCutver: CutverDriver = {
       plan() {
@@ -236,24 +254,36 @@ test("runAction routes invalid mode, publish noop, Phase B, and Phase A dry-run"
         INPUT_MODE: "publish",
         "INPUT_WORKING-DIRECTORY": dir,
         GITHUB_OUTPUT: outputFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
       },
       { cutver: stubCutver, github: stubGitHub([]), headSha },
     );
     assert.equal(publishNoop.phase, "noop");
     assert.equal(publishNoop.released, false);
+    const noopSummary = fs.readFileSync(summaryFile, "utf8");
+    assert.match(noopSummary, /\| Phase \| `noop` \|/);
+    assert.match(noopSummary, /\| Version \| - \|/);
+    assert.match(noopSummary, /\| Tag \| - \|/);
+    assert.match(noopSummary, /\| Branch \| - \|/);
+    assert.match(noopSummary, /\| PR \| - \|/);
+    assert.match(noopSummary, new RegExp(`\\| Commit \\| \`${headSha}\` \\|`));
+    assert.match(noopSummary, /\| Released \| `false` \|/);
 
+    fs.rmSync(summaryFile, { force: true });
     const publishMatch = await runAction(
       {
         INPUT_MODE: "auto",
         "INPUT_WORKING-DIRECTORY": dir,
         "INPUT_DRY-RUN": "true",
         GITHUB_OUTPUT: outputFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
       },
       {
         cutver: stubCutver,
         github: stubGitHub([
           {
             number: 9,
+            html_url: "https://github.com/cutver/demo/pull/9",
             body: "<!-- cutver-release-pr:v1 tag=v0.2.0 branch=cutver/release-main -->",
             base: { ref: "main" },
             head: { ref: "cutver/release-main" },
@@ -265,19 +295,37 @@ test("runAction routes invalid mode, publish noop, Phase B, and Phase A dry-run"
     );
     assert.equal(publishMatch.phase, "publish");
     assert.equal(publishMatch.version, "0.2.0");
+    const publishSummary = fs.readFileSync(summaryFile, "utf8");
+    assert.match(publishSummary, /\| Phase \| `publish` \|/);
+    assert.match(publishSummary, /\| Version \| `0\.2\.0` \|/);
+    assert.match(publishSummary, /\| Tag \| `v0\.2\.0` \|/);
+    assert.match(publishSummary, /\| Branch \| `cutver\/release-main` \|/);
+    assert.match(publishSummary, /\| PR \| \[#9\]\(https:\/\/github\.com\/cutver\/demo\/pull\/9\) \|/);
+    assert.match(publishSummary, new RegExp(`\\| Commit \\| \`${headSha}\` \\|`));
+    assert.match(publishSummary, /\| Released \| `false` \|/);
 
+    fs.rmSync(summaryFile, { force: true });
     const prepareDryRun = await runAction(
       {
         INPUT_MODE: "prepare",
         "INPUT_WORKING-DIRECTORY": dir,
         "INPUT_DRY-RUN": "true",
         GITHUB_OUTPUT: outputFile,
+        GITHUB_STEP_SUMMARY: summaryFile,
       },
       { cutver: stubCutver, github: stubGitHub([]), headSha },
     );
     assert.equal(prepareDryRun.phase, "prepare");
     assert.equal(prepareDryRun.tag, "v0.2.0");
     assert.equal(runGit(dir, ["config", "--local", "user.name"]).stdout, "Test");
+    const prepareSummary = fs.readFileSync(summaryFile, "utf8");
+    assert.match(prepareSummary, /\| Phase \| `prepare` \|/);
+    assert.match(prepareSummary, /\| Version \| `0\.2\.0` \|/);
+    assert.match(prepareSummary, /\| Tag \| `v0\.2\.0` \|/);
+    assert.match(prepareSummary, /\| Branch \| `cutver\/release-main` \|/);
+    assert.match(prepareSummary, /\| PR \| - \|/);
+    assert.match(prepareSummary, new RegExp(`\\| Commit \\| \`${headSha}\` \\|`));
+    assert.match(prepareSummary, /\| Released \| `false` \|/);
   });
 });
 
