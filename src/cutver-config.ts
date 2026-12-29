@@ -1,4 +1,8 @@
 // Minimal read-only scanner for `[release_notes]` and `[git]` keys in `cutver.toml`.
+// Retained as the legacy fallback for `cutver` 2.2/2.3 when `plan.notes_path` or
+// `plan.tag_prefix` are absent from `release plan --json`, and for Phase B (which does
+// not invoke `plan`). Remove once the minimum supported `cutver` version moves past
+// this transition.
 
 import fs from "node:fs";
 import path from "node:path";

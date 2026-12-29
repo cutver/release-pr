@@ -417,3 +417,184 @@ test("Phase A strips trailing ## [Unreleased] when seeding release notes file", 
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
+
+test("Phase A prefers plan.releasable=false over git rev-list fallback and skips bump", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "cutver-plan-releasable-"));
+  const work = path.join(base, "work");
+  fs.mkdirSync(work, { recursive: true });
+  try {
+    runGit(work, ["init", "-q"]);
+    runGit(work, ["config", "user.email", "t@example.com"]);
+    runGit(work, ["config", "user.name", "Test"]);
+    fs.writeFileSync(path.join(work, "a.txt"), "v1\n", "utf8");
+    runGit(work, ["add", "."]);
+    runGit(work, ["commit", "-q", "-m", "chore: initial"]);
+    runGit(work, ["tag", "-a", "v1.0.0", "-m", "Release 1.0.0"]);
+    fs.writeFileSync(path.join(work, "b.txt"), "v2\n", "utf8");
+    runGit(work, ["add", "."]);
+    runGit(work, ["commit", "-q", "-m", "feat: new commit after tag"]);
+    const headSha = runGit(work, ["rev-parse", "HEAD"]).stdout;
+
+    let bumpCalled = false;
+    let findOpenPrCalled = false;
+    const github: GitHubClient = {
+      owner: "cutver",
+      repo: "demo",
+      async findOpenPr() {
+        findOpenPrCalled = true;
+        return null;
+      },
+      async createPr() {
+        throw new Error("unexpected createPr");
+      },
+      async updatePr() {
+        throw new Error("unexpected updatePr");
+      },
+      async ensureLabel() {
+        return;
+      },
+      async addLabel() {
+        return;
+      },
+      async removeLabel() {
+        return;
+      },
+      async findMergedPrsForCommit() {
+        return [];
+      },
+    };
+    const cutver: CutverDriver = {
+      plan() {
+        return {
+          schemaVersion: 1,
+          level: "minor",
+          current_version: "1.0.0",
+          next_version: "1.1.0",
+          tag: "v1.1.0",
+          releasable: false,
+          tag_prefix: "v",
+          notes_path: null,
+          commit: headSha,
+        };
+      },
+      bumpLocalDeferred() {
+        bumpCalled = true;
+        return { schemaVersion: 1, released: true, version: "1.1.0", tag: "v1.1.0", commit: headSha };
+      },
+      promoteLocalDeferred() {
+        throw new Error("unused");
+      },
+      publish() {
+        throw new Error("unused");
+      },
+      changelogLatest() {
+        return "";
+      },
+    };
+
+    const outcome = await runPhaseA({ root: work, baseBranch: "main", cutver, github });
+    assert.equal(outcome.phase, "noop");
+    assert.equal(outcome.released, false);
+    assert.equal(outcome.version, "1.0.0");
+    assert.equal(outcome.commit, headSha);
+    assert.equal(bumpCalled, false);
+    assert.equal(findOpenPrCalled, false);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("Phase A skips release notes seeding when plan.notes_path is null even if cutver.toml configures [release_notes]", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "cutver-notes-null-"));
+  const work = path.join(base, "work");
+  const remote = path.join(base, "origin.git");
+  fs.mkdirSync(work, { recursive: true });
+  fs.mkdirSync(remote, { recursive: true });
+  try {
+    runGit(remote, ["init", "--bare", "-q"]);
+    runGit(work, ["init", "-q"]);
+    runGit(work, ["config", "user.email", "t@example.com"]);
+    runGit(work, ["config", "user.name", "Test"]);
+    fs.writeFileSync(
+      path.join(work, "cutver.toml"),
+      '[git]\ntag_prefix = "v"\n[release_notes]\ndir = "release-notes"\n',
+      "utf8",
+    );
+    fs.writeFileSync(path.join(work, "index.txt"), "v1\n", "utf8");
+    runGit(work, ["add", "."]);
+    runGit(work, ["commit", "-q", "-m", "feat: init"]);
+    runGit(work, ["remote", "add", "origin", remote]);
+    runGit(work, ["push", "-q", "-u", "origin", "HEAD:main"]);
+    const baseCommit = runGit(work, ["rev-parse", "HEAD"]).stdout;
+
+    let capturedBody = "";
+    const github: GitHubClient = {
+      owner: "cutver",
+      repo: "demo",
+      async findOpenPr() {
+        return null;
+      },
+      async createPr({ body }) {
+        capturedBody = body;
+        return { number: 88, html_url: "https://example.test/pull/88" };
+      },
+      async updatePr() {
+        throw new Error("unused");
+      },
+      async ensureLabel() {
+        return;
+      },
+      async addLabel() {
+        return;
+      },
+      async removeLabel() {
+        return;
+      },
+      async findMergedPrsForCommit() {
+        return [];
+      },
+    };
+    const cutver: CutverDriver = {
+      plan() {
+        return {
+          schemaVersion: 1,
+          level: "minor",
+          current_version: "0.1.0",
+          next_version: "0.2.0",
+          tag: "v0.2.0",
+          releasable: true,
+          tag_prefix: "v",
+          notes_path: null,
+          branch: "main",
+          commit: baseCommit,
+          notes: "## [0.2.0]\n\n### Features\n- No file notes\n",
+          manifests: [{ path: "package.json", from: "0.1.0", to: "0.2.0" }],
+        };
+      },
+      bumpLocalDeferred() {
+        return { schemaVersion: 1, released: true, version: "0.2.0", tag: "v0.2.0", commit: baseCommit };
+      },
+      promoteLocalDeferred() {
+        throw new Error("unused");
+      },
+      publish() {
+        throw new Error("unused");
+      },
+      changelogLatest() {
+        return "";
+      },
+    };
+
+    const outcome = await runPhaseA({ root: work, baseBranch: "main", cutver, github });
+    assert.equal(outcome.phase, "prepare");
+    assert.ok(!capturedBody.includes("release-notes/v0.2.0.md"));
+    assert.ok(!capturedBody.includes(".github/releases/v0.2.0.md"));
+
+    const shown = runGit(remote, ["show", "refs/heads/cutver/release-main:release-notes/v0.2.0.md"], {
+      allowFailure: true,
+    });
+    assert.notEqual(shown.status, 0, "must not seed release notes when plan.notes_path is null");
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});

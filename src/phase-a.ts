@@ -80,9 +80,11 @@ function hasReleasableBump(root: string, plan: ReleasePlan): boolean {
     return false;
   }
   const tagPrefix =
-    plan.tag && plan.tag.endsWith(plan.next_version)
-      ? plan.tag.slice(0, -plan.next_version.length)
-      : "v";
+    plan.tag_prefix !== undefined
+      ? plan.tag_prefix
+      : plan.tag && plan.tag.endsWith(plan.next_version)
+        ? plan.tag.slice(0, -plan.next_version.length)
+        : "v";
   const currentTag = plan.current_version ? `${tagPrefix}${plan.current_version}` : "";
   if (!currentTag) return true;
 
@@ -93,9 +95,37 @@ function hasReleasableBump(root: string, plan: ReleasePlan): boolean {
   return Number(runGit(root, ["rev-list", "--count", `${currentTag}..HEAD`]).stdout) > 0;
 }
 
+function isReleasable(root: string, plan: ReleasePlan): boolean {
+  if (typeof plan.releasable === "boolean") {
+    return plan.releasable;
+  }
+  return hasReleasableBump(root, plan);
+}
+
 function detectReleaseNotesPath(root: string, tag: string): string | null {
   const dir = readReleaseNotesDir(root);
   return dir ? `${dir}/${tag}.md` : null;
+}
+
+function resolveNotesPaths(
+  root: string,
+  plan: ReleasePlan,
+  previousTag: string | null,
+): { readonly notesRelPath: string | null; readonly previousNotesRelPath: string | null } {
+  if (plan.notes_path === undefined) {
+    return {
+      notesRelPath: detectReleaseNotesPath(root, plan.tag),
+      previousNotesRelPath: previousTag ? detectReleaseNotesPath(root, previousTag) : null,
+    };
+  }
+  if (plan.notes_path === null) {
+    return { notesRelPath: null, previousNotesRelPath: null };
+  }
+  const previousNotesRelPath =
+    previousTag && plan.notes_path.endsWith(`/${plan.tag}.md`)
+      ? `${path.posix.dirname(plan.notes_path)}/${previousTag}.md`
+      : null;
+  return { notesRelPath: plan.notes_path, previousNotesRelPath };
 }
 
 function readRemotePreservedNotes(
@@ -230,7 +260,7 @@ export async function runPhaseA({
 }: PhaseAOptions): Promise<ActionOutcome> {
   const effectiveChannel = promote ? channel || "stable" : channel;
   const plan = cutver.plan({ level: bump, channel: effectiveChannel, skipPreflight });
-  if (!promote && !hasReleasableBump(root, plan)) {
+  if (!promote && !isReleasable(root, plan)) {
     log.notice("No releasable commits since last release; skipping Release PR.");
     return buildNoopOutcome(plan.current_version ?? "", plan.commit ?? "");
   }
@@ -243,8 +273,7 @@ export async function runPhaseA({
   const title = renderPrTitle({ prefix: prTitlePrefix, tag: plan.tag });
   const existingPr = await github.findOpenPr({ headBranch: branch, baseBranch });
   const previousTag = parseMarker(existingPr?.body)?.tag ?? null;
-  const notesRelPath = detectReleaseNotesPath(root, plan.tag);
-  const previousNotesRelPath = previousTag ? detectReleaseNotesPath(root, previousTag) : null;
+  const { notesRelPath, previousNotesRelPath } = resolveNotesPaths(root, plan, previousTag);
 
   const startHead = runGit(root, ["rev-parse", "HEAD"]).stdout;
   if (!dryRun) {
