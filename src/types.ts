@@ -66,6 +66,9 @@ export interface ReleasePlan {
   readonly current_version: string;
   readonly next_version: string;
   readonly tag: string;
+  readonly tag_prefix?: string | undefined;
+  readonly releasable?: boolean | undefined;
+  readonly notes_path?: string | null | undefined;
   readonly floating_tag?: string | null | undefined;
   readonly commit?: string | undefined;
   readonly branch?: string | null | undefined;

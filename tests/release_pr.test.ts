@@ -12,7 +12,7 @@ import { createCutverDriver, runGit } from "#cutver";
 import { runPhaseA } from "#phase-a";
 import { findMergedReleasePr, runPhaseB } from "#phase-b";
 import { buildMarker, parseMarker, renderPrBody, rollingBranchName } from "#pr-body";
-import type { GitHubClient, GitHubPullRequest } from "#types";
+import type { CutverDriver, GitHubClient, GitHubPullRequest } from "#types";
 
 const TESTS_DIR = path.dirname(fileURLToPath(import.meta.url));
 
@@ -325,5 +325,128 @@ test("full Release PR lifecycle: noop -> Phase A open -> human note edit preserv
     assert.equal(resumed.tag, "v1.3.0");
   } finally {
     fixture.cleanup();
+  }
+});
+
+test("Phase A uses plan.notes_path directly and carries forward prior notes from the same directory", async () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "cutver-custom-notes-"));
+  const work = path.join(base, "work");
+  const remote = path.join(base, "origin.git");
+  fs.mkdirSync(work, { recursive: true });
+  fs.mkdirSync(remote, { recursive: true });
+  try {
+    runGit(remote, ["init", "--bare", "-q"]);
+    runGit(work, ["init", "-q"]);
+    runGit(work, ["config", "user.email", "test@example.com"]);
+    runGit(work, ["config", "user.name", "Test User"]);
+    runGit(work, ["checkout", "-B", "main"]);
+    fs.writeFileSync(
+      path.join(work, "cutver.toml"),
+      '[git]\ntag_prefix = "v"\n[release_notes]\ndir = "ignored-notes"\n',
+      "utf8",
+    );
+    fs.writeFileSync(path.join(work, "app.txt"), "v1\n", "utf8");
+    runGit(work, ["add", "."]);
+    runGit(work, ["commit", "-q", "-m", "feat: initial"]);
+    runGit(work, ["remote", "add", "origin", remote]);
+    runGit(work, ["push", "-q", "-u", "origin", "main"]);
+    const baseCommit = runGit(work, ["rev-parse", "HEAD"]).stdout;
+
+    const github = createFakeGitHub();
+    let currentPlan = {
+      schemaVersion: 1,
+      level: "minor",
+      current_version: "2.2.0",
+      next_version: "2.3.0",
+      tag: "v2.3.0",
+      releasable: true,
+      tag_prefix: "v",
+      notes_path: "custom-notes/v2.3.0.md",
+      branch: "main",
+      commit: baseCommit,
+      notes: "## [2.3.0]\n\n### Features\n- Initial custom notes\n",
+      manifests: [{ path: "package.json", from: "2.2.0", to: "2.3.0" }],
+    };
+
+    const cutver: CutverDriver = {
+      plan() {
+        return currentPlan;
+      },
+      bumpLocalDeferred() {
+        return {
+          schemaVersion: 1,
+          released: true,
+          version: currentPlan.next_version,
+          tag: currentPlan.tag,
+          commit: runGit(work, ["rev-parse", "HEAD"]).stdout,
+        };
+      },
+      promoteLocalDeferred() {
+        throw new Error("unused");
+      },
+      publish() {
+        throw new Error("unused");
+      },
+      changelogLatest() {
+        return "";
+      },
+    };
+
+    const first = await runPhaseA({ root: work, baseBranch: "main", cutver, github });
+    assert.equal(first.phase, "prepare");
+    assert.equal(first.tag, "v2.3.0");
+    assert.match(github.openPrs[0]?.body ?? "", /custom-notes\/v2\.3\.0\.md/);
+    assert.ok(
+      !(github.openPrs[0]?.body ?? "").includes("ignored-notes/v2.3.0.md"),
+      "must ignore cutver.toml when plan.notes_path is present",
+    );
+
+    const seededV230 = runGit(remote, [
+      "show",
+      "refs/heads/cutver/release-main:custom-notes/v2.3.0.md",
+    ]).stdout;
+    assert.ok(seededV230.includes("Initial custom notes"));
+    assert.notEqual(
+      runGit(remote, ["show", "refs/heads/cutver/release-main:ignored-notes/v2.3.0.md"], {
+        allowFailure: true,
+      }).status,
+      0,
+    );
+
+    const humanNotes = "## Refined v2.3.0 Notes\n\nEdited on rolling branch.\n";
+    runGit(work, ["fetch", "origin", "cutver/release-main"]);
+    runGit(work, ["checkout", "-B", "cutver/release-main", "FETCH_HEAD"]);
+    fs.writeFileSync(path.join(work, "custom-notes", "v2.3.0.md"), humanNotes, "utf8");
+    runGit(work, ["add", "custom-notes/v2.3.0.md"]);
+    runGit(work, ["commit", "-q", "-m", "docs(release): refine custom notes"]);
+    runGit(work, ["push", "-q", "origin", "cutver/release-main"]);
+    runGit(work, ["checkout", "main"]);
+
+    currentPlan = {
+      ...currentPlan,
+      next_version: "2.4.0",
+      tag: "v2.4.0",
+      notes_path: "custom-notes/v2.4.0.md",
+      notes: "## [2.4.0]\n\n### Features\n- Escalated feature\n",
+    };
+
+    const second = await runPhaseA({ root: work, baseBranch: "main", cutver, github });
+    assert.equal(second.phase, "prepare");
+    assert.equal(second.tag, "v2.4.0");
+    assert.match(github.openPrs[0]?.body ?? "", /custom-notes\/v2\.4\.0\.md/);
+
+    const carriedNotes = runGit(remote, [
+      "show",
+      "refs/heads/cutver/release-main:custom-notes/v2.4.0.md",
+    ]).stdout;
+    assert.equal(carriedNotes.trim(), humanNotes.trim());
+    assert.notEqual(
+      runGit(remote, ["show", "refs/heads/cutver/release-main:ignored-notes/v2.4.0.md"], {
+        allowFailure: true,
+      }).status,
+      0,
+    );
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
   }
 });
