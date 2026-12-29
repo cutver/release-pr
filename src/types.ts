@@ -110,6 +110,7 @@ export interface GitCommandResult {
 }
 
 export interface CutverDriver {
+  version?(): string;
   plan(options?: {
     level?: string;
     channel?: string;

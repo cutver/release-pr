@@ -130,6 +130,79 @@ function invokeCutver(
   };
 }
 
+const SEMVER_PATTERN =
+  /(?:^|\s)v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\s|$)/;
+const NUMERIC_ID_PATTERN = /^\d+$/;
+
+export interface ParsedCutverVersion {
+  readonly major: number;
+  readonly minor: number;
+  readonly patch: number;
+  readonly prerelease: string | null;
+}
+
+export function parseCutverVersion(raw: string): ParsedCutverVersion | null {
+  const match = SEMVER_PATTERN.exec(raw.trim());
+  if (!match) return null;
+  const [, majorText, minorText, patchText, prerelease] = match;
+  return {
+    major: Number(majorText),
+    minor: Number(minorText),
+    patch: Number(patchText),
+    prerelease: prerelease ?? null,
+  };
+}
+
+function compareIdentifiers(a: string, b: string): number {
+  const aNum = NUMERIC_ID_PATTERN.test(a);
+  const bNum = NUMERIC_ID_PATTERN.test(b);
+  if (aNum && bNum) return Number(a) - Number(b);
+  if (aNum) return -1;
+  if (bNum) return 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function compareParsedVersions(a: ParsedCutverVersion, b: ParsedCutverVersion): number {
+  if (a.major !== b.major) return a.major - b.major;
+  if (a.minor !== b.minor) return a.minor - b.minor;
+  if (a.patch !== b.patch) return a.patch - b.patch;
+  if (a.prerelease === b.prerelease) return 0;
+  if (a.prerelease === null) return 1;
+  if (b.prerelease === null) return -1;
+  const aIds = a.prerelease.split(".");
+  const bIds = b.prerelease.split(".");
+  const limit = Math.min(aIds.length, bIds.length);
+  for (let i = 0; i < limit; i += 1) {
+    const diff = compareIdentifiers(aIds[i]!, bIds[i]!);
+    if (diff !== 0) return diff;
+  }
+  return aIds.length - bIds.length;
+}
+
+function formatParsedVersion(version: ParsedCutverVersion): string {
+  const core = `${version.major}.${version.minor}.${version.patch}`;
+  return version.prerelease ? `${core}-${version.prerelease}` : core;
+}
+
+export function assertMinCutverVersion(rawVersion: string, minVersion: string, feature: string): void {
+  const required = parseCutverVersion(minVersion);
+  if (!required) {
+    throw new Error(`Invalid minimum cutver version requirement '${minVersion}'`);
+  }
+  const trimmed = rawVersion.trim();
+  const detected = parseCutverVersion(trimmed);
+  if (!detected) {
+    throw new Error(
+      `Cannot parse cutver version '${trimmed}' for ${feature} (requires cutver >= ${minVersion}). Upgrade cutver via cutver/setup@v1 with version: "2.x".`,
+    );
+  }
+  if (compareParsedVersions(detected, required) < 0) {
+    throw new Error(
+      `${feature} requires cutver >= ${minVersion}, but detected ${formatParsedVersion(detected)} ('${trimmed}'). Upgrade cutver via cutver/setup@v1 with version: "2.x".`,
+    );
+  }
+}
+
 export function createCutverDriver(options: {
   readonly binary?: string;
   readonly root: string;
@@ -160,6 +233,27 @@ export function createCutverDriver(options: {
   }
 
   return {
+    version() {
+      const result = spawnFn(binary, ["--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (result.error) {
+        throw new CutverError({
+          code: "spawn",
+          exitCode: 1,
+          message: `Failed to execute '${binary}': ${result.error.message}`,
+        });
+      }
+      const stdout = (result.stdout ?? "").trim();
+      const stderr = (result.stderr ?? "").trim();
+      const status = result.status ?? 1;
+      if (status !== 0) {
+        throw decodeError(stderr, status, ["--version"]);
+      }
+      return stdout;
+    },
+
     plan({ level = "auto", channel = "", skipPreflight = [] } = {}) {
       const args = ["release", "plan", level];
       if (channel) args.push("--channel", channel);
