@@ -2,7 +2,7 @@
 
 import path from "node:path";
 
-import { createCutverDriver } from "#cutver";
+import { assertMinCutverVersion, createCutverDriver } from "#cutver";
 import * as gha from "#gha";
 import { createGitHubClient } from "#github";
 import { runPhaseA } from "#phase-a";
@@ -11,6 +11,7 @@ import type { ActionMode, ActionOutcome, CutverDriver, EnvMap, GitHubClient } fr
 
 const VALID_MODES = new Set<string>(["auto", "prepare", "promote", "publish"]);
 const CHANNEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const MIN_PROMOTE_CUTVER_VERSION = "2.3.0";
 
 export function validateChannel(channel: string): void {
   if (!channel || channel === "stable") return;
@@ -192,6 +193,9 @@ async function resolveOutcome(
 export async function runAction(env: EnvMap = process.env, ports: ActionPorts = {}): Promise<ActionOutcome> {
   const config = readActionConfig(env);
   const cutver = ports.cutver ?? createCutverDriver({ binary: config.cutverBin, root: config.root });
+  if (config.mode === "promote" && typeof cutver.version === "function") {
+    assertMinCutverVersion(cutver.version(), MIN_PROMOTE_CUTVER_VERSION, "mode: promote");
+  }
   const github =
     ports.github ??
     createGitHubClient({ token: config.token, repository: config.repository, apiUrl: config.apiUrl });

@@ -8,7 +8,7 @@ import test from "node:test";
 
 import { runAction } from "#action";
 import { readReleaseNotesDir, readTagPrefix } from "#cutver-config";
-import { CutverError, createCutverDriver, runGit } from "#cutver";
+import { CutverError, assertMinCutverVersion, createCutverDriver, parseCutverVersion, runGit } from "#cutver";
 import * as gha from "#gha";
 import { runPhaseA } from "#phase-a";
 import type { CutverDriver, GitHubClient, GitHubPullRequest } from "#types";
@@ -597,4 +597,125 @@ test("Phase A skips release notes seeding when plan.notes_path is null even if c
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+test("parseCutverVersion parses standard, prerelease, build metadata, and rejects unparseable strings", () => {
+  assert.deepEqual(parseCutverVersion("cutver 2.3.0"), {
+    major: 2,
+    minor: 3,
+    patch: 0,
+    prerelease: null,
+  });
+  assert.deepEqual(parseCutverVersion("cutver 2.4.0-rc.1"), {
+    major: 2,
+    minor: 4,
+    patch: 0,
+    prerelease: "rc.1",
+  });
+  assert.deepEqual(parseCutverVersion("2.3.0"), {
+    major: 2,
+    minor: 3,
+    patch: 0,
+    prerelease: null,
+  });
+  assert.deepEqual(parseCutverVersion("cutver 2.3.0+build.42"), {
+    major: 2,
+    minor: 3,
+    patch: 0,
+    prerelease: null,
+  });
+  assert.deepEqual(parseCutverVersion("cutver 2.3.0-rc.1+sha.deadbeef\n"), {
+    major: 2,
+    minor: 3,
+    patch: 0,
+    prerelease: "rc.1",
+  });
+  assert.deepEqual(parseCutverVersion("cutver v2.5.1-alpha.2 (abc123)"), {
+    major: 2,
+    minor: 5,
+    patch: 1,
+    prerelease: "alpha.2",
+  });
+  assert.equal(parseCutverVersion(""), null);
+  assert.equal(parseCutverVersion("cutver unknown"), null);
+  assert.equal(parseCutverVersion("cutver 2.3"), null);
+  assert.equal(parseCutverVersion("cutver 2.3.0-"), null);
+  assert.equal(parseCutverVersion("cutver 2.3.0-rc..1"), null);
+  assert.equal(parseCutverVersion("cutver 1.2.3.4"), null);
+});
+
+test("assertMinCutverVersion enforces SemVer 2.0.0 ordering with actionable errors", () => {
+  assert.doesNotThrow(() => assertMinCutverVersion("cutver 2.3.0", "2.3.0", "mode: promote"));
+  assert.doesNotThrow(() => assertMinCutverVersion("cutver 2.4.0", "2.3.0", "mode: promote"));
+  assert.doesNotThrow(() => assertMinCutverVersion("cutver 2.4.0-alpha.1", "2.3.0", "mode: promote"));
+  assert.doesNotThrow(() => assertMinCutverVersion("cutver 3.0.0", "2.3.0", "mode: promote"));
+  assert.doesNotThrow(() => assertMinCutverVersion("2.3.0+build.7", "2.3.0", "mode: promote"));
+
+  assert.throws(
+    () => assertMinCutverVersion("cutver 2.2.0", "2.3.0", "mode: promote"),
+    /mode: promote.*>= 2\.3\.0.*2\.2\.0.*cutver\/setup@v1.*version: "2\.x"/,
+  );
+  assert.throws(
+    () => assertMinCutverVersion("cutver 2.3.0-rc.1", "2.3.0", "mode: promote"),
+    /mode: promote.*>= 2\.3\.0.*2\.3\.0-rc\.1.*cutver\/setup@v1.*version: "2\.x"/,
+  );
+  assert.throws(
+    () => assertMinCutverVersion("cutver dev-build", "2.3.0", "mode: promote"),
+    /cutver dev-build.*2\.3\.0.*cutver\/setup@v1.*version: "2\.x"/,
+  );
+  assert.throws(
+    () => assertMinCutverVersion("cutver 2.3.0-alpha.1", "2.3.0-alpha.2", "mode: promote"),
+    />= 2\.3\.0-alpha\.2.*2\.3\.0-alpha\.1/,
+  );
+  assert.throws(
+    () => assertMinCutverVersion("cutver 2.3.0-alpha.2", "2.3.0-alpha.10", "mode: promote"),
+    />= 2\.3\.0-alpha\.10.*2\.3\.0-alpha\.2/,
+  );
+  assert.doesNotThrow(() => assertMinCutverVersion("cutver 2.3.0-beta.1", "2.3.0-alpha.1", "mode: promote"));
+});
+
+test("createCutverDriver.version invokes --version without --root or --no-ci and surfaces errors", () => {
+  let capturedBinary = "";
+  let capturedArgs: readonly string[] = [];
+  const okDriver = createCutverDriver({
+    binary: "/opt/bin/cutver",
+    root: "/tmp/demo",
+    spawnFn: ((bin: string, args: readonly string[]) => {
+      capturedBinary = bin;
+      capturedArgs = args;
+      return { status: 0, stdout: "  cutver 2.3.0\n", stderr: "" };
+    }) as unknown as typeof import("node:child_process").spawnSync,
+  });
+  assert.equal(okDriver.version?.(), "cutver 2.3.0");
+  assert.equal(capturedBinary, "/opt/bin/cutver");
+  assert.deepEqual(capturedArgs, ["--version"]);
+
+  const spawnFailDriver = createCutverDriver({
+    binary: "cutver",
+    root: "/tmp/demo",
+    spawnFn: (() => ({
+      status: null,
+      stdout: "",
+      stderr: "",
+      error: new Error("ENOENT"),
+    })) as unknown as typeof import("node:child_process").spawnSync,
+  });
+  assert.throws(
+    () => spawnFailDriver.version?.(),
+    (err: unknown) => err instanceof CutverError && err.code === "spawn",
+  );
+
+  const exitFailDriver = createCutverDriver({
+    binary: "cutver",
+    root: "/tmp/demo",
+    spawnFn: (() => ({
+      status: 2,
+      stdout: "",
+      stderr: "unknown flag: --version",
+    })) as unknown as typeof import("node:child_process").spawnSync,
+  });
+  assert.throws(
+    () => exitFailDriver.version?.(),
+    (err: unknown) => err instanceof CutverError && err.code === "cli" && err.exitCode === 2 && /unknown flag/.test(err.message),
+  );
 });

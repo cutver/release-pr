@@ -326,3 +326,47 @@ test("renderPrBody displays Channel row and collapses Files updated above 15 fil
   assert.ok(!inline.includes("| Channel |"));
   assert.ok(!inline.includes("<summary>Files updated"));
 });
+
+test("runAction in promote mode fails fast when cutver.version() is older than 2.3.0", async () => {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "cutver-version-gate-"));
+  try {
+    let planCalled = false;
+    let promoteCalled = false;
+    const cutver: CutverDriver = {
+      version() {
+        return "cutver 2.2.0";
+      },
+      plan() {
+        planCalled = true;
+        return makePlan();
+      },
+      bumpLocalDeferred() {
+        throw new Error("unexpected bumpLocalDeferred");
+      },
+      promoteLocalDeferred() {
+        promoteCalled = true;
+        return { schemaVersion: 1, released: false };
+      },
+      publish() {
+        throw new Error("unexpected publish");
+      },
+      changelogLatest() {
+        return "";
+      },
+    };
+    const gh = makeLabelTrackingGitHub();
+
+    await assert.rejects(
+      () =>
+        runAction(
+          { INPUT_MODE: "promote", "INPUT_WORKING-DIRECTORY": tempRoot },
+          { cutver, github: gh.client },
+        ),
+      /mode: promote.*>= 2\.3\.0.*2\.2\.0.*cutver\/setup@v1.*version: "2\.x"/,
+    );
+    assert.equal(planCalled, false);
+    assert.equal(promoteCalled, false);
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+});
