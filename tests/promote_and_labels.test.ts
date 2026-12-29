@@ -110,7 +110,7 @@ test("runPhaseB transitions PR labels only after non-dry-run publish succeeds", 
 
     const okGh = makeLabelTrackingGitHub();
     await runPhaseB({ root: repo, commitSha: COMMIT_SHA, mergedPr: pr, marker, cutver: okCutver, github: okGh.client });
-    assert.deepEqual(okGh.added, [{ number: 42, label: "cutver:released", color: "0969da" }]);
+    assert.deepEqual(okGh.added, [{ number: 42, label: "cutver:released", color: "196942" }]);
     assert.deepEqual(okGh.removed, [{ number: 42, label: "cutver:release" }]);
 
     const dryGh = makeLabelTrackingGitHub();
