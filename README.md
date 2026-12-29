@@ -3,7 +3,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/cutver-mark-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/cutver-mark-light.svg">
-  <img alt="Cutver logo: a geometric C monogram combined with an emerald green verified release checkmark, separated by an atomic 45-degree cut" src="assets/cutver-mark-dark.svg" width="84" height="84" />
+  <img alt="Cutver logo: a geometric C monogram cleaved by a Larimar cyan diagonal blade" src="assets/cutver-mark-dark.svg" width="84" height="84" />
 </picture>
 
 # cutver/release-pr
@@ -15,11 +15,11 @@ and publishes via `cutver release publish` on merge with zero forge logic inside
 
 [![CI](https://github.com/cutver/release-pr/actions/workflows/ci.yml/badge.svg)](https://github.com/cutver/release-pr/actions/workflows/ci.yml)
 [![Release](https://github.com/cutver/release-pr/actions/workflows/release.yml/badge.svg)](https://github.com/cutver/release-pr/actions/workflows/release.yml)
-[![GitHub Release](https://img.shields.io/github/v/release/cutver/release-pr?logo=github&color=blue&style=flat-square)](https://github.com/cutver/release-pr/releases)
-[![released with: cutver](https://img.shields.io/badge/released%20with-cutver-0969da?style=flat-square&logo=git&logoColor=white)](https://github.com/cutver/cutver)
-[![Runtime: Node 24](https://img.shields.io/badge/runtime-Node%2024%20(zero%20deps)-339933?style=flat-square&logo=node.js&logoColor=white)](action.yml)
-[![Cutver Contract: v1](https://img.shields.io/badge/cutver%20contract-schemaVersion%201-0969da?style=flat-square)](https://github.com/cutver/cutver/blob/main/docs/internals/machine-contract.md)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg?style=flat-square)](LICENSE)
+[![GitHub Release](https://img.shields.io/github/v/release/cutver/release-pr?style=flat-square&labelColor=0b0e0f&color=096270&logo=github&logoColor=75ddea)](https://github.com/cutver/release-pr/releases)
+[![released with: cutver](https://img.shields.io/badge/released%20with-cutver-096270?style=flat-square&labelColor=0b0e0f&logo=git&logoColor=75ddea)](https://github.com/cutver/cutver)
+[![Runtime: Node 24](https://img.shields.io/badge/runtime-Node%2024%20(zero%20deps)-196942?style=flat-square&labelColor=0b0e0f&logo=node.js&logoColor=5cc489)](action.yml)
+[![Cutver Contract: v1](https://img.shields.io/badge/cutver%20contract-schemaVersion%201-096270?style=flat-square&labelColor=0b0e0f)](https://github.com/cutver/cutver/blob/main/docs/internals/machine-contract.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-196942?style=flat-square&labelColor=0b0e0f)](LICENSE)
 
 <p align="center">
   <a href="#quickstart">Quickstart</a> •
