@@ -1,3 +1,19 @@
+## v1.3.0 — 2026-12-30
+
+### ✨ Features
+- **promote**: validate minimum cutver version before touching Git in [#19](https://github.com/cutver/release-pr/pull/19) ([6c5bb81](https://github.com/cutver/release-pr/commit/6c5bb8120efe8f2a8b9919f8d6daff7eae58de1e)) by @Row0902
+- **plan**: consume releasable, tag_prefix, and notes_path from plan --json in [#18](https://github.com/cutver/release-pr/pull/18) ([ddd5f3e](https://github.com/cutver/release-pr/commit/ddd5f3e68b32cb763da03531f8d2c87186a18555)) by @Row0902
+- **observability**: add step summary, warn on changelog fallback, and align label color in [#17](https://github.com/cutver/release-pr/pull/17) ([4d0d3d2](https://github.com/cutver/release-pr/commit/4d0d3d2ee6304286abc5ea2fe222fdbbf2d9757a)) by @Row0902
+
+### 📚 Documentation
+- **release**: add v1.3.0 release notes and compatibility declaration in [#20](https://github.com/cutver/release-pr/pull/20) ([81990d8](https://github.com/cutver/release-pr/commit/81990d896e4f5a9c33d779d8a218de65cc7bbd06)) by @Row0902
+- **brand**: align README mark and badges with Larimar palette in [#13](https://github.com/cutver/release-pr/pull/13) ([86710c3](https://github.com/cutver/release-pr/commit/86710c3b967ae91eb155d21850a42d47677615cd)) by @Row0902
+- **skills**: point Scoop and Homebrew commands to cutver org in [#11](https://github.com/cutver/release-pr/pull/11) ([d8ac15f](https://github.com/cutver/release-pr/commit/d8ac15fedcd552c3c75e1152cb05cca4e90d7595)) by @Row0902
+
+### 👥 Contributors
+@Row0902
+
+[Compare v1.2.0...v1.3.0](https://github.com/cutver/release-pr/compare/v1.2.0...v1.3.0)
 ## v1.2.0 — 2026-12-27
 
 ### ✨ Features
