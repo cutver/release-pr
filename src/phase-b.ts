@@ -11,6 +11,7 @@ import type {
   ActionLogger,
   ActionOutcome,
   CutverDriver,
+  GateVerificationReport,
   GitHubClient,
   GitHubPullRequest,
   ReleasePrMarker,
@@ -23,6 +24,7 @@ export interface FindMergedReleasePrOptions {
   readonly github: GitHubClient;
   readonly commitSha: string;
   readonly baseBranch: string;
+  readonly packageName?: string | undefined;
   readonly branchPrefix?: string;
   readonly channel?: string;
   readonly label?: string;
@@ -49,11 +51,13 @@ function isMatchingReleasePr(
   pr: GitHubPullRequest,
   expectedBranch: string,
   baseTrackBranch: string,
+  packageName: string,
   label: string,
   publishAnyChannel: boolean,
 ): MergedReleasePrMatch | null {
   const marker = parseMarker(pr.body);
   if (marker) {
+    if ((marker.packageName ?? "") !== packageName) return null;
     return matchesTrackBranch(marker.branch, expectedBranch, baseTrackBranch, publishAnyChannel)
       ? { pr, marker }
       : null;
@@ -67,17 +71,18 @@ export async function findMergedReleasePr({
   github,
   commitSha,
   baseBranch,
+  packageName = "",
   branchPrefix = "cutver/release",
   channel = "",
   label = "cutver:release",
   publishAnyChannel = false,
 }: FindMergedReleasePrOptions): Promise<MergedReleasePrMatch | null> {
-  const baseTrackBranch = rollingBranchName({ prefix: branchPrefix, baseBranch });
-  const expectedBranch = rollingBranchName({ prefix: branchPrefix, baseBranch, channel });
+  const baseTrackBranch = rollingBranchName({ prefix: branchPrefix, baseBranch, packageName });
+  const expectedBranch = rollingBranchName({ prefix: branchPrefix, baseBranch, packageName, channel });
   const prs = await github.findMergedPrsForCommit(commitSha);
   for (const pr of prs) {
     if (pr.base?.ref && pr.base.ref !== baseBranch) continue;
-    const match = isMatchingReleasePr(pr, expectedBranch, baseTrackBranch, label, publishAnyChannel);
+    const match = isMatchingReleasePr(pr, expectedBranch, baseTrackBranch, packageName, label, publishAnyChannel);
     if (match) return match;
   }
   return null;
@@ -88,7 +93,9 @@ export interface PhaseBOptions {
   readonly commitSha: string;
   readonly mergedPr: GitHubPullRequest;
   readonly marker: ReleasePrMarker | null;
+  readonly packageName?: string | undefined;
   readonly requireGates?: readonly string[];
+  readonly verifyGates?: boolean | undefined;
   readonly gitUserName?: string;
   readonly gitUserEmail?: string;
   readonly dryRun?: boolean;
@@ -97,6 +104,55 @@ export interface PhaseBOptions {
   readonly label?: string;
   readonly publishedLabel?: string;
   readonly log?: ActionLogger;
+}
+
+function reportPassed(report: GateVerificationReport): boolean {
+  return (
+    report.integrity.status === "pass" &&
+    report.compliance.status === "pass" &&
+    report.freshness.status !== "fail"
+  );
+}
+
+function formatReportFailure(report: GateVerificationReport): string {
+  const dims: string[] = [];
+  if (report.integrity.status !== "pass") {
+    dims.push(`integrity=${report.integrity.status}: ${report.integrity.detail}`);
+  }
+  if (report.compliance.status !== "pass") {
+    dims.push(`compliance=${report.compliance.status}: ${report.compliance.detail}`);
+  }
+  if (report.freshness.status === "fail") {
+    dims.push(`freshness=${report.freshness.status}: ${report.freshness.detail}`);
+  }
+  return `${report.gate} (${dims.join(", ") || "verification failed"})`;
+}
+
+function verifyGateAttestations(params: {
+  readonly cutver: CutverDriver;
+  readonly commitSha: string;
+  readonly requireGates: readonly string[];
+  readonly log: ActionLogger;
+}): void {
+  if (typeof params.cutver.gateVerify !== "function") {
+    throw new Error("Cutver driver does not support gate verify; upgrade cutver to >= v2.5.0-rc.1.");
+  }
+  const results =
+    params.requireGates.length > 0
+      ? params.requireGates.map((gate) => params.cutver.gateVerify!({ commit: params.commitSha, gate }))
+      : [params.cutver.gateVerify({ commit: params.commitSha })];
+
+  const allReports = results.flatMap((result) => result.reports);
+  const failedReports = allReports.filter((report) => !reportPassed(report));
+  const anyFailed = results.some((result) => !result.ok) || failedReports.length > 0;
+  if (anyFailed) {
+    const details =
+      failedReports.length > 0
+        ? failedReports.map(formatReportFailure).join("; ")
+        : "one or more gates failed verification";
+    throw new Error(`Gate verification failed for ${params.commitSha}: ${details}`);
+  }
+  params.log.info(`Verified ${allReports.length} gate attestation(s) against [gates.trust] for ${params.commitSha}.`);
 }
 
 async function transitionReleasePrLabels(
@@ -170,7 +226,9 @@ export async function runPhaseB({
   commitSha,
   mergedPr,
   marker,
+  packageName = "",
   requireGates = [],
+  verifyGates = false,
   gitUserName = "cutver-release[bot]",
   gitUserEmail = "cutver-release[bot]@users.noreply.github.com",
   dryRun = false,
@@ -180,12 +238,21 @@ export async function runPhaseB({
   publishedLabel = "cutver:released",
   log = SILENT_LOGGER,
 }: PhaseBOptions): Promise<ActionOutcome> {
+  const effectivePackage = packageName || marker?.packageName || "";
   const tagPrefix = readTagPrefix(root);
-  const tag = marker?.tag || extractTagFromTitle(mergedPr.title, tagPrefix);
+  const effectiveTagPrefix = effectivePackage ? `${effectivePackage}-${tagPrefix}` : tagPrefix;
+  const tag =
+    marker?.tag ||
+    extractTagFromTitle(mergedPr.title, effectiveTagPrefix) ||
+    (effectivePackage ? extractTagFromTitle(mergedPr.title, tagPrefix) : null);
   if (!tag) {
     throw new Error(
       `Merged Release PR #${mergedPr.number} carries neither a cutver-release-pr marker nor a recognizable tag in its title`,
     );
+  }
+
+  if (verifyGates) {
+    verifyGateAttestations({ cutver, commitSha, requireGates, log });
   }
 
   if (!dryRun) {
@@ -201,7 +268,15 @@ export async function runPhaseB({
 
   let result;
   try {
-    result = cutver.publish({ tag, commit: commitSha, notesFile, requireGates, resume, dryRun });
+    result = cutver.publish({
+      tag,
+      commit: commitSha,
+      packageName: effectivePackage,
+      notesFile,
+      requireGates,
+      resume,
+      dryRun,
+    });
   } finally {
     cleanup();
   }
@@ -217,10 +292,14 @@ export async function runPhaseB({
   );
 
   const resolvedTag = result.tag ?? tag;
+  const strippedVersion =
+    effectivePackage && resolvedTag.startsWith(effectiveTagPrefix)
+      ? stripTagPrefix(resolvedTag, effectiveTagPrefix)
+      : stripTagPrefix(resolvedTag, tagPrefix);
   return {
     phase: "publish",
     released: !dryRun,
-    version: result.version ?? stripTagPrefix(resolvedTag, tagPrefix),
+    version: result.version ?? strippedVersion,
     tag: resolvedTag,
     commit: result.commit ?? commitSha,
     prNumber: mergedPr.number ? String(mergedPr.number) : "",

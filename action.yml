@@ -12,7 +12,7 @@ inputs:
     required: false
     default: ${{ github.token }}
   mode:
-    description: 'Execution mode: "auto" (detect merged Release PR -> publish, else prepare), "prepare" (Phase A only), "promote" (promote current prerelease via cutver release promote, requires >= v2.3.0), or "publish" (Phase B only)'
+    description: 'Execution mode: "auto" (detect merged Release PR -> publish, else prepare), "prepare" (Phase A only), "promote" (promote current prerelease via cutver release promote, requires >= v2.3.0), "publish" (Phase B only), or "notes-sync" (synchronize published release notes via cutver release notes-sync, requires >= v2.4.0)'
     required: false
     default: "auto"
   base-branch:
@@ -27,6 +27,10 @@ inputs:
     description: 'SemVer level to request: "auto", "patch", "minor", or "major"'
     required: false
     default: "auto"
+  package:
+    description: "Optional workspace package name forwarded as --package <name> for independent workspace releases (requires >= v2.4.0)"
+    required: false
+    default: ""
   branch-prefix:
     description: "Rolling Release PR branch prefix (produces <prefix>-<base> or <prefix>-<base>-<channel>)"
     required: false
@@ -63,6 +67,22 @@ inputs:
     description: "Comma-separated gate names passed as --require-gate during Phase B `cutver release publish`"
     required: false
     default: ""
+  verify-gates:
+    description: 'When "true", run `cutver gate verify --commit <SHA> --json` against [gates.trust] before Phase B publish (requires >= v2.5.0-rc.1)'
+    required: false
+    default: "false"
+  tag:
+    description: 'Existing Git tag to synchronize in mode: "notes-sync" (auto-detected from modified release notes files in HEAD when omitted)'
+    required: false
+    default: ""
+  notes-file:
+    description: 'Optional release notes file path forwarded as --notes-file in mode: "notes-sync" (defaults to cutver.toml [release_notes] path)'
+    required: false
+    default: ""
+  notes-sync-plugin:
+    description: 'Optional forge.v1 plugin name forwarded as --plugin in mode: "notes-sync" when multiple forge.v1 plugins are declared'
+    required: false
+    default: ""
   cutver-bin:
     description: "Path or executable name for the installed cutver CLI (installed via cutver/setup)"
     required: false
@@ -86,7 +106,7 @@ inputs:
 
 outputs:
   phase:
-    description: 'Executed phase: "prepare", "publish", or "noop"'
+    description: 'Executed phase: "prepare", "publish", "notes-sync", or "noop"'
   pr-number:
     description: "Release PR number created, updated, or merged"
   pr-url:

@@ -4,21 +4,36 @@ import { sanitizeNotesForPrPreview } from "#pr-notes";
 import { renderCustomTemplate, resolveCustomTemplate } from "#pr-template";
 import type { PlanArtifact, PlanGate, PlanNeed, PlanPhase, PlanPreflightStep, ReleasePlan, ReleasePrMarker } from "#types";
 
-const MARKER_PATTERN = /<!--\s*cutver-release-pr:v1\s+tag=([^\s]+)\s+branch=([^\s]+)\s*-->/;
+const MARKER_PATTERN =
+  /<!--\s*cutver-release-pr:v1\s+tag=([^\s]+)\s+branch=([^\s]+)(?:\s+package=([^\s]+))?\s*-->/;
 const COLLAPSE_ENTRY_THRESHOLD = 20;
 const COLLAPSE_FILES_THRESHOLD = 15;
+
+export function sanitizeBranchSegment(value: string): string {
+  return value
+    .replace(/^@/, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
 export function rollingBranchName(options: {
   readonly prefix?: string;
   readonly baseBranch: string;
+  readonly packageName?: string | undefined;
   readonly channel?: string;
 }): string {
   const prefix = options.prefix ?? "cutver/release";
   const safeBase = options.baseBranch.replace(/[^a-zA-Z0-9._-]/g, "-");
-  if (options.channel) {
-    return `${prefix}-${safeBase}-${options.channel}`;
+  const parts = [prefix, safeBase];
+  if (options.packageName) {
+    const safePackage = sanitizeBranchSegment(options.packageName);
+    if (safePackage) parts.push(safePackage);
   }
-  return `${prefix}-${safeBase}`;
+  if (options.channel) {
+    parts.push(options.channel);
+  }
+  return parts.join("-");
 }
 
 export function renderPrTitle(options: { readonly prefix?: string; readonly tag: string }): string {
@@ -26,14 +41,18 @@ export function renderPrTitle(options: { readonly prefix?: string; readonly tag:
   return `${prefix} ${options.tag}`.trim();
 }
 
-export function buildMarker({ tag, branch }: ReleasePrMarker): string {
-  return `<!-- cutver-release-pr:v1 tag=${tag} branch=${branch} -->`;
+export function buildMarker({ tag, branch, packageName }: ReleasePrMarker): string {
+  const packageAttr = packageName ? ` package=${packageName}` : "";
+  return `<!-- cutver-release-pr:v1 tag=${tag} branch=${branch}${packageAttr} -->`;
 }
 
 export function parseMarker(body: string | null | undefined): ReleasePrMarker | null {
   if (!body) return null;
   const match = MARKER_PATTERN.exec(body);
   if (!match?.[1] || !match[2]) return null;
+  if (match[3]) {
+    return { tag: match[1], branch: match[2], packageName: match[3] };
+  }
   return { tag: match[1], branch: match[2] };
 }
 
@@ -58,11 +77,18 @@ function renderWarningSection(blockerMessage: string | null, blockers: readonly 
   ].join("\n");
 }
 
-function renderSummaryTable(plan: ReleasePlan, baseBranch: string, branch: string, channel: string): string {
+function renderSummaryTable(
+  plan: ReleasePlan,
+  baseBranch: string,
+  branch: string,
+  packageName: string,
+  channel: string,
+): string {
   const rows: string[] = [
     `| Version | \`${plan.current_version}\` -> \`${plan.next_version}\` |`,
     `| Tag | \`${plan.tag}\` |`,
   ];
+  if (packageName) rows.push(`| Package | \`${packageName}\` |`);
   if (channel) rows.push(`| Channel | \`${channel}\` |`);
   if (plan.floating_tag) rows.push(`| Floating tag | \`${plan.floating_tag}\` |`);
   rows.push(`| Target branch | \`${baseBranch}\` |`);
@@ -158,8 +184,9 @@ function renderNeedsTable(needs: readonly PlanNeed[]): string {
   ].join("\n");
 }
 
-function renderPhaseBSection(plan: ReleasePlan): string {
-  const header = `## On merge (Phase B)\n\nMerging this PR runs \`cutver release publish --tag ${plan.tag}\`.`;
+function renderPhaseBSection(plan: ReleasePlan, packageName: string): string {
+  const packageFlag = packageName ? `--package ${packageName} ` : "";
+  const header = `## On merge (Phase B)\n\nMerging this PR runs \`cutver release publish ${packageFlag}--tag ${plan.tag}\`.`;
   const subsections = [
     renderPreflightTable(plan.preflight ?? []),
     renderPublishSteps(plan.phases ?? []),
@@ -200,7 +227,8 @@ function renderReleaseNotesSection(
   return parts.join("\n\n");
 }
 
-function renderRecoveryFooter(tag: string, baseBranch: string, branch: string): string {
+function renderRecoveryFooter(tag: string, baseBranch: string, branch: string, packageName: string): string {
+  const packageFlag = packageName ? `--package ${packageName} ` : "";
   return [
     "<details>",
     "<summary>How this PR works and recovery</summary>",
@@ -210,7 +238,7 @@ function renderRecoveryFooter(tag: string, baseBranch: string, branch: string): 
     "If publishing fails after the tag is created, recover with:",
     "",
     "```bash",
-    `cutver release publish --resume --tag ${tag} --commit <merge_sha>`,
+    `cutver release publish --resume ${packageFlag}--tag ${tag} --commit <merge_sha>`,
     "```",
     "",
     "</details>",
@@ -221,6 +249,7 @@ interface TemplateContext {
   readonly plan: ReleasePlan;
   readonly baseBranch: string;
   readonly branch: string;
+  readonly packageName: string;
   readonly channel: string;
   readonly notesPath: string | null;
   readonly blockerMessage: string | null;
@@ -240,6 +269,7 @@ function buildTemplateVariables(ctx: TemplateContext): Record<string, string> {
     next_version: plan.next_version,
     level: plan.level,
     tag: plan.tag,
+    package: ctx.packageName,
     channel: ctx.channel,
     floating_tag: plan.floating_tag ?? "",
     branch: ctx.baseBranch,
@@ -268,6 +298,7 @@ function buildTemplateVariables(ctx: TemplateContext): Record<string, string> {
 export interface RenderPrBodyOptions {
   readonly plan: ReleasePlan;
   readonly branch: string;
+  readonly packageName?: string | undefined;
   readonly channel?: string;
   readonly notesPath?: string | null;
   readonly blockerMessage?: string | null;
@@ -278,6 +309,7 @@ export interface RenderPrBodyOptions {
 export function renderPrBody({
   plan,
   branch,
+  packageName = "",
   channel = "",
   notesPath = null,
   blockerMessage = null,
@@ -285,13 +317,13 @@ export function renderPrBody({
   templatePath = "",
 }: RenderPrBodyOptions): string {
   const baseBranch = plan.branch ?? "main";
-  const marker = buildMarker({ tag: plan.tag, branch });
+  const marker = buildMarker({ tag: plan.tag, branch, ...(packageName ? { packageName } : {}) });
   const warningSection = renderWarningSection(blockerMessage, plan.blockers ?? []);
-  const summaryTable = renderSummaryTable(plan, baseBranch, branch, channel);
+  const summaryTable = renderSummaryTable(plan, baseBranch, branch, packageName, channel);
   const filesUpdatedSection = renderFilesUpdatedSection(plan);
-  const phaseBSection = renderPhaseBSection(plan);
+  const phaseBSection = renderPhaseBSection(plan, packageName);
   const releaseNotesSection = renderReleaseNotesSection(plan, baseBranch, branch, notesPath);
-  const recoveryFooter = renderRecoveryFooter(plan.tag, baseBranch, branch);
+  const recoveryFooter = renderRecoveryFooter(plan.tag, baseBranch, branch, packageName);
 
   const customTemplate = resolveCustomTemplate(root, templatePath);
   if (customTemplate !== null) {
@@ -299,6 +331,7 @@ export function renderPrBody({
       plan,
       baseBranch,
       branch,
+      packageName,
       channel,
       notesPath,
       blockerMessage,
@@ -311,7 +344,7 @@ export function renderPrBody({
     });
     return renderCustomTemplate(customTemplate, variables, marker, (firstLine) => {
       const parsed = parseMarker(firstLine);
-      return parsed?.tag === plan.tag && parsed.branch === branch;
+      return parsed?.tag === plan.tag && parsed.branch === branch && (parsed.packageName ?? "") === packageName;
     });
   }
 
