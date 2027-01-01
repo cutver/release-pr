@@ -79,6 +79,9 @@ block an automated host. Phase B therefore resolves notes in this order:
 Phase B invokes `cutver release publish --tag <TAG> --commit <MERGE_SHA>` verbatim:
 
 - `[gates]` and `require-gate` inputs are verified before any tag is created.
+- When `verify-gates: true` (`cutver >= v2.5.0-rc.1`), Phase B also runs `cutver gate verify --commit <SHA> --json`
+  against `[gates.trust]` before calling `publish`. It fails closed if Integrity or Compliance do not report
+  `pass`, or if Freshness reports `fail`, printing each failing dimension before any tag is created.
 - `[needs.publish]`, `[publish].commands`, and `on_post_release` plugins run with Cutver's own
   attestations.
 - Only after `publish` succeeds (with `dry-run: false`) does the action swap the PR label from
@@ -86,6 +89,19 @@ Phase B invokes `cutver release publish --tag <TAG> --commit <MERGE_SHA>` verbat
   `cutver:release` in place so pending `--resume` recovery stays visible.
 - If a downstream publish step fails after the tag is created, recover cleanly without re-tagging by
   running `cutver release publish --resume --tag <TAG> --commit <MERGE_SHA>`.
+
+---
+
+## Tag-Preserving Notes Sync (`mode: notes-sync`)
+
+`mode: notes-sync` (`cutver >= v2.4.0`) dispatches `cutver release notes-sync --json` through a
+`forge.v1` plugin (for example `github-publish 0.4.0`+) to update notes on an existing release:
+
+- Existing Git tags, commits, and gate attestations are never rewritten.
+- When `tag` is omitted, only modified direct children of `[release_notes].dir` (default `.github/releases`)
+  whose filename matches an existing local Git tag are synced; unrelated markdown edits exit `noop`.
+- Combining an explicit `notes-file` with multiple auto-detected tags fails loudly so notes cannot be
+  applied to the wrong release.
 
 ---
 

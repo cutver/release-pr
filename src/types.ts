@@ -2,9 +2,9 @@
 
 export type EnvMap = Readonly<Record<string, string | undefined>>;
 
-export type ActionMode = "auto" | "prepare" | "promote" | "publish";
+export type ActionMode = "auto" | "prepare" | "promote" | "publish" | "notes-sync";
 
-export type ActionPhase = "prepare" | "publish" | "noop";
+export type ActionPhase = "prepare" | "publish" | "notes-sync" | "noop";
 
 export interface PlanManifest {
   readonly path: string;
@@ -103,6 +103,38 @@ export interface PublishResult {
   readonly tag_skipped?: boolean;
 }
 
+export interface NotesSyncResult {
+  readonly schemaVersion?: number;
+  readonly tag: string;
+  readonly version: string;
+  readonly commit: string;
+  readonly source: string;
+  readonly plugin: string;
+  readonly release_id?: string | null | undefined;
+  readonly release_url?: string | null | undefined;
+  readonly changed: boolean;
+  readonly dry_run: boolean;
+}
+
+export interface GateCheckVerdict {
+  readonly status: string;
+  readonly detail: string;
+}
+
+export interface GateVerificationReport {
+  readonly gate: string;
+  readonly integrity: GateCheckVerdict;
+  readonly compliance: GateCheckVerdict;
+  readonly freshness: GateCheckVerdict;
+}
+
+export interface GateVerifyResult {
+  readonly schemaVersion?: number;
+  readonly ok: boolean;
+  readonly commit: string;
+  readonly reports: readonly GateVerificationReport[];
+}
+
 export interface GitCommandResult {
   readonly status: number;
   readonly stdout: string;
@@ -114,27 +146,38 @@ export interface CutverDriver {
   plan(options?: {
     level?: string;
     channel?: string;
+    packageName?: string | undefined;
     skipPreflight?: readonly string[];
   }): ReleasePlan;
   bumpLocalDeferred(options?: {
     level?: string;
     channel?: string;
+    packageName?: string | undefined;
     skipPreflight?: readonly string[];
     dryRun?: boolean;
   }): BumpResult;
   promoteLocalDeferred(options?: {
     channel?: string;
+    packageName?: string | undefined;
     skipPreflight?: readonly string[];
     dryRun?: boolean;
   }): BumpResult;
   publish(options: {
     tag: string;
     commit?: string;
+    packageName?: string | undefined;
     notesFile?: string | null;
     requireGates?: readonly string[];
     resume?: boolean;
     dryRun?: boolean;
   }): PublishResult;
+  notesSync?(options: {
+    tag: string;
+    notesFile?: string | null | undefined;
+    plugin?: string | undefined;
+    dryRun?: boolean | undefined;
+  }): NotesSyncResult;
+  gateVerify?(options: { commit: string; gate?: string | undefined }): GateVerifyResult;
   changelogLatest(): string;
 }
 
@@ -190,4 +233,5 @@ export interface ActionOutcome {
 export interface ReleasePrMarker {
   readonly tag: string;
   readonly branch: string;
+  readonly packageName?: string | undefined;
 }

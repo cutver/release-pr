@@ -18,6 +18,7 @@
     "#pr-notes": "./src/pr-notes.ts",
     "#pr-template": "./src/pr-template.ts",
     "#pr-body": "./src/pr-body.ts",
+    "#notes-sync": "./src/notes-sync.ts",
     "#phase-a": "./src/phase-a.ts",
     "#phase-b": "./src/phase-b.ts",
     "#action": "./src/action.ts"

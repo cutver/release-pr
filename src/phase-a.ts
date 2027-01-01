@@ -22,6 +22,7 @@ const SILENT_LOGGER: ActionLogger = { info() {}, notice() {}, warning() {} };
 export interface PhaseAOptions {
   readonly root: string;
   readonly baseBranch: string;
+  readonly packageName?: string | undefined;
   readonly channel?: string;
   readonly promote?: boolean;
   readonly bump?: string;
@@ -47,6 +48,7 @@ function executeDeferredCut(params: {
   readonly cutver: CutverDriver;
   readonly promote: boolean;
   readonly level: string;
+  readonly packageName: string;
   readonly channel: string;
   readonly skipPreflight: readonly string[];
   readonly dryRun: boolean;
@@ -57,6 +59,7 @@ function executeDeferredCut(params: {
     if (params.promote) {
       return params.cutver.promoteLocalDeferred({
         channel: params.channel,
+        packageName: params.packageName,
         skipPreflight: params.skipPreflight,
         dryRun: params.dryRun,
       });
@@ -64,6 +67,7 @@ function executeDeferredCut(params: {
     return params.cutver.bumpLocalDeferred({
       level: params.level,
       channel: params.channel,
+      packageName: params.packageName,
       skipPreflight: params.skipPreflight,
       dryRun: params.dryRun,
     });
@@ -242,6 +246,7 @@ function resolveNotesPathForBody(
 export async function runPhaseA({
   root,
   baseBranch,
+  packageName = "",
   channel = "",
   promote = false,
   bump = "auto",
@@ -259,7 +264,7 @@ export async function runPhaseA({
   log = SILENT_LOGGER,
 }: PhaseAOptions): Promise<ActionOutcome> {
   const effectiveChannel = promote ? channel || "stable" : channel;
-  const plan = cutver.plan({ level: bump, channel: effectiveChannel, skipPreflight });
+  const plan = cutver.plan({ level: bump, channel: effectiveChannel, packageName, skipPreflight });
   if (!promote && !isReleasable(root, plan)) {
     log.notice("No releasable commits since last release; skipping Release PR.");
     return buildNoopOutcome(plan.current_version ?? "", plan.commit ?? "");
@@ -268,6 +273,7 @@ export async function runPhaseA({
   const branch = rollingBranchName({
     prefix: branchPrefix,
     baseBranch,
+    packageName,
     channel: resolveRollingChannel(effectiveChannel, promote),
   });
   const title = renderPrTitle({ prefix: prTitlePrefix, tag: plan.tag });
@@ -303,6 +309,7 @@ export async function runPhaseA({
     cutver,
     promote,
     level: bump,
+    packageName,
     channel: effectiveChannel,
     skipPreflight,
     dryRun,
@@ -318,6 +325,7 @@ export async function runPhaseA({
   const body = renderPrBody({
     plan,
     branch,
+    packageName,
     channel: effectiveChannel,
     notesPath: resolveNotesPathForBody(root, seededNotesPath, notesRelPath),
     root,

@@ -23,9 +23,12 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 2. In `mode: auto` or `mode: publish`, `findMergedReleasePr` queries GitHub for merged PRs associated
    with `HEAD`. A PR matches if its body contains a `cutver-release-pr` HTML metadata marker or if its
    head branch and label match the configured rolling track.
-3. If matched, Phase B runs `cutver release publish --tag <TAG> --commit <HEAD> --json` (plus
-   `--notes-file <PATH>` and `--require-gate` when applicable).
-4. Otherwise, in `mode: auto` or `mode: prepare`, Phase A runs `cutver release plan <level> --json`.
+3. If matched, Phase B optionally runs `cutver gate verify --commit <HEAD> --json` when `verify-gates: true`,
+   then runs `cutver release publish --tag <TAG> --commit <HEAD> --json` (plus `--package`, `--notes-file`,
+   and `--require-gate` when applicable).
+4. In `mode: notes-sync`, `src/notes-sync.ts` resolves either the explicit `tag` or modified release-note
+   files for existing local tags in `HEAD` and invokes `cutver release notes-sync --json`.
+5. Otherwise, in `mode: auto` or `mode: prepare`, Phase A runs `cutver release plan <level> --json`.
    Because `cutver release plan auto` proposes a patch bump even when `HEAD` sits directly on the current
    version tag, Phase A also checks `git rev-list --count <currentTag>..HEAD == 0` to exit cleanly as
    `noop` right after a release merges.
@@ -34,14 +37,15 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 
 ## Rolling Branch & Local Cleanliness
 
-- **Branch naming:** `<branch-prefix>-<base-branch>` (default `cutver/release-main`), or
-  `<branch-prefix>-<base-branch>-<channel>` when `channel` is set.
+- **Branch naming:** `<branch-prefix>-<base-branch>` (default `cutver/release-main`), with optional
+  `-<sanitized-package>` for independent workspaces and optional `-<channel>` for prerelease tracks.
 - **No direct pushes to `base-branch`:** Phase A cuts the release commit locally on the checked-out
   `base-branch` (satisfying `[git] require_branch`), pushes `HEAD:refs/heads/<rolling-branch>` with
   `--force-with-lease`, and immediately resets the local checkout back to `startHead`.
-- **Metadata marker:** Line 1 of the PR body embeds an HTML comment (`<!-- cutver-release-pr:v1 tag=<tag> branch=<branch> -->`)
-  so Phase A can carry forward notes across version escalations and Phase B can match merged Release PRs strictly to
-  their rolling branch even if the PR title was edited. Custom templates preserve this marker automatically.
+- **Metadata marker:** Line 1 of the PR body embeds an HTML comment
+  (`<!-- cutver-release-pr:v1 tag=<tag> branch=<branch> [package=<name>] -->`) so Phase A can carry forward
+  notes across version escalations and Phase B can match merged Release PRs strictly to their rolling branch
+  and package even if the PR title was edited. Custom templates preserve this marker automatically.
 
 ---
 
@@ -50,9 +54,10 @@ a thin, zero-dependency GitHub Action adapter sitting strictly outside Cutver's 
 | Module | Responsibility |
 | :--- | :--- |
 | [`src/main.ts`](../src/main.ts) | Bundled CLI entrypoint compiled by `@vercel/ncc` into [`dist/index.js`](../dist/index.js). |
-| [`src/action.ts`](../src/action.ts) | Action facade, input parsing, `auto`/`prepare`/`promote`/`publish` routing, and output export. |
+| [`src/action.ts`](../src/action.ts) | Action facade, input parsing, version guards, `auto`/`prepare`/`promote`/`publish`/`notes-sync` routing, and outputs. |
+| [`src/notes-sync.ts`](../src/notes-sync.ts) | Existing-tag release-note change detection and `cutver release notes-sync` dispatch. |
 | [`src/phase-a.ts`](../src/phase-a.ts) | `release plan`, clean no-op check, notes preservation/seeding, local deferred bump, rolling push, PR upsert. |
-| [`src/phase-b.ts`](../src/phase-b.ts) | Merged Release PR detection, notes file resolution (committed or `os.tmpdir()`), and `release publish`. |
+| [`src/phase-b.ts`](../src/phase-b.ts) | Merged Release PR detection, optional `gate verify` check, notes file resolution, and `release publish`. |
 | [`src/cutver-config.ts`](../src/cutver-config.ts) | Read-only scanner for `[release_notes].dir` and `[git].tag_prefix` in `cutver.toml`. |
 | [`src/cutver.ts`](../src/cutver.ts) | Subprocess wrapper for `cutver --json --no-ci` and `git`, surfacing structured Cutver errors verbatim. |
 | [`src/github.ts`](../src/github.ts) | Zero-dependency Node 24 `fetch` client for GitHub REST PR, label, and commit-PR endpoints. |

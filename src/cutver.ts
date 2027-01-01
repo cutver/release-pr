@@ -2,7 +2,15 @@
 
 import { spawnSync } from "node:child_process";
 
-import type { BumpResult, CutverDriver, GitCommandResult, PublishResult, ReleasePlan } from "#types";
+import type {
+  BumpResult,
+  CutverDriver,
+  GateVerifyResult,
+  GitCommandResult,
+  NotesSyncResult,
+  PublishResult,
+  ReleasePlan,
+} from "#types";
 
 export interface CutverErrorParams {
   readonly code: string;
@@ -254,26 +262,29 @@ export function createCutverDriver(options: {
       return stdout;
     },
 
-    plan({ level = "auto", channel = "", skipPreflight = [] } = {}) {
+    plan({ level = "auto", channel = "", packageName = "", skipPreflight = [] } = {}) {
       const args = ["release", "plan", level];
       if (channel) args.push("--channel", channel);
+      if (packageName) args.push("--package", packageName);
       for (const step of skipPreflight) args.push("--skip-preflight", step);
       args.push("--json");
       return execJson<ReleasePlan>(args).data;
     },
 
-    bumpLocalDeferred({ level = "auto", channel = "", skipPreflight = [], dryRun = false } = {}) {
+    bumpLocalDeferred({ level = "auto", channel = "", packageName = "", skipPreflight = [], dryRun = false } = {}) {
       const args = ["release", "bump", level, "--defer-publish", "--no-push"];
       if (channel) args.push("--channel", channel);
+      if (packageName) args.push("--package", packageName);
       for (const step of skipPreflight) args.push("--skip-preflight", step);
       if (dryRun) args.push("--dry-run");
       args.push("--json");
       return execJson<BumpResult>(args).data;
     },
 
-    promoteLocalDeferred({ channel = "", skipPreflight = [], dryRun = false } = {}) {
+    promoteLocalDeferred({ channel = "", packageName = "", skipPreflight = [], dryRun = false } = {}) {
       const args = ["release", "promote"];
       if (channel) args.push(channel);
+      if (packageName) args.push("--package", packageName);
       for (const step of skipPreflight) args.push("--skip-preflight", step);
       args.push("--defer-publish", "--no-push");
       if (dryRun) args.push("--dry-run");
@@ -281,15 +292,36 @@ export function createCutverDriver(options: {
       return execJson<BumpResult>(args).data;
     },
 
-    publish({ tag, commit, notesFile = null, requireGates = [], resume = false, dryRun = false }) {
+    publish({ tag, commit, packageName = "", notesFile = null, requireGates = [], resume = false, dryRun = false }) {
       const args = ["release", "publish", "--tag", tag];
       if (commit) args.push("--commit", commit);
+      if (packageName) args.push("--package", packageName);
       if (notesFile) args.push("--notes-file", notesFile);
       for (const gate of requireGates) args.push("--require-gate", gate);
       if (resume) args.push("--resume");
       if (dryRun) args.push("--dry-run");
       args.push("--json");
       return execJson<PublishResult>(args).data;
+    },
+
+    notesSync({ tag, notesFile = null, plugin = "", dryRun = false }) {
+      const args = ["release", "notes-sync", "--tag", tag];
+      if (notesFile) args.push("--notes-file", notesFile);
+      if (plugin) args.push("--plugin", plugin);
+      if (dryRun) args.push("--dry-run");
+      args.push("--json");
+      return execJson<NotesSyncResult>(args).data;
+    },
+
+    gateVerify({ commit, gate = "" }) {
+      const args = ["gate", "verify"];
+      if (gate) args.push(gate);
+      args.push("--commit", commit, "--json");
+      const res = invokeCutver(spawnFn, binary, root, args);
+      if (res.status === 0 || res.stdout.startsWith("{")) {
+        return parseJsonContract<GateVerifyResult>(binary, args, res.stdout);
+      }
+      throw decodeError(res.stderr, res.status, args);
     },
 
     changelogLatest() {

@@ -7,8 +7,8 @@ Copy-paste workflows for the most common `cutver/release-pr` topologies. Every r
 
 ## 1. GitHub App Token (Trigger CI on Release PRs and Tags)
 
-Use an App installation token whenever opening or updating the Release PR must trigger your CI checks,
-or when publishing the tag must trigger downstream build/release workflows:
+Use an App installation token whenever opening or updating the Release PR must trigger CI checks,
+or when publishing the tag must trigger downstream release workflows:
 
 ```yaml
 name: Release PR
@@ -25,35 +25,29 @@ jobs:
   release-pr:
     runs-on: ubuntu-latest
     steps:
-      - name: Generate App token
-        id: app-token
-        uses: actions/create-github-app-token@v2
+      - id: app-token
+        uses: actions/create-github-app-token@v3
         with:
           app-id: ${{ secrets.CUTVER_APP_ID }}
           private-key: ${{ secrets.CUTVER_APP_PRIVATE_KEY }}
-
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token }}
-
       - uses: cutver/setup@v1
         with:
           plugins: true
-
       - uses: cutver/release-pr@v1
         with:
           token: ${{ steps.app-token.outputs.token }}
-          git-user-name: "cutver-release[bot]"
-          git-user-email: "cutver-release[bot]@users.noreply.github.com"
 ```
 
 ---
 
-## 2. Split Phase A and Phase B with `[gates]` Verification
+## 2. Split Phase A and Phase B with Signed Gate Verification
 
-When your repository requires build or smoke attestations (`[gates]`) on the merge commit before
-creating the tag, run `mode: publish` after your attestation job completes:
+When `[gates.trust]` requires signed attestations on the merge commit before tagging, run
+`mode: publish` with `verify-gates: true` (`cutver >= v2.5.0-rc.1`):
 
 ```yaml
 jobs:
@@ -61,44 +55,34 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: cutver/setup@v1
-        with:
-          plugins: true
+        with: { plugins: true }
       - uses: cutver/release-pr@v1
-        with:
-          mode: prepare
-          token: ${{ secrets.GITHUB_TOKEN }}
+        with: { mode: prepare, token: "${{ secrets.GITHUB_TOKEN }}" }
 
   attest:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: cutver/setup@v1
-        with:
-          plugins: true
-      - name: Run smoke checks and attest
-        run: |
-          # Replace with your build + smoke verification
-          cutver gate attest smoke --verdict pass --commit "${{ github.sha }}"
+        with: { plugins: true }
+      - run: cutver gate attest smoke --conclusion success --commit "${{ github.sha }}" --sign-key "$GATE_KEY"
 
   publish:
     needs: [attest]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: cutver/setup@v1
-        with:
-          plugins: true
+        with: { plugins: true }
       - uses: cutver/release-pr@v1
         with:
           mode: publish
           require-gate: smoke
+          verify-gates: true
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
@@ -107,8 +91,6 @@ In `mode: publish`, ordinary commits that are not merged Release PRs exit cleanl
 ---
 
 ## 3. Custom Prerelease Channels & Promotion (`cutver >= v2.3.0`)
-
-Run a separate prerelease track using any valid lowercase SemVer channel (`alpha`, `beta`, `rc`, `canary`, `preview`, `dev`) without colliding with stable:
 
 ```yaml
 on:
@@ -126,11 +108,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
+        with: { fetch-depth: 0 }
       - uses: cutver/setup@v1
-        with:
-          plugins: true
+        with: { plugins: true }
       - uses: cutver/release-pr@v1
         with:
           mode: ${{ github.event_name == 'workflow_dispatch' && 'promote' || 'auto' }}
@@ -139,23 +119,68 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-`mode: promote` calls `cutver release promote <channel> --defer-publish --no-push --json` even when `HEAD` has zero commits past the current prerelease tag, keeping Cutver's forward-only SemVer guards. `publish-any-channel: true` lets the single `on: push` workflow publish any promoted channel PR on merge. Workspaces using `[[manifest]] glob`, Cargo inheritance, or `versioning = "independent"` work transparently, and `Files updated` collapses automatically above 15 entries.
+`mode: promote` calls `cutver release promote <channel> --defer-publish --no-push --json` even with zero commits past the current prerelease tag. `publish-any-channel: true` lets the `on: push` workflow publish any promoted channel PR on merge.
 
 ---
 
-## 4. Dry-Run Rehearsal
+## 4. Independent Workspace Releases (`cutver >= v2.4.0`)
 
-Simulate either phase without pushing branches, creating PRs, or tagging:
+For repositories using `[workspace] release_units = "independent"`, fan out one rolling Release PR per package:
 
 ```yaml
+jobs:
+  release-pr:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [core, cli]
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: cutver/setup@v1
+        with: { plugins: true }
       - uses: cutver/release-pr@v1
         with:
-          dry-run: true
+          package: ${{ matrix.package }}
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-In `dry-run: true`, Phase A runs `release plan --json` and `release bump --defer-publish --no-push --dry-run --json`
-and exports `phase`, `version`, `tag`, `commit`, and `pr-branch` without mutating git or GitHub.
+Each package gets an isolated rolling branch (`cutver/release-main-<package>`) and a `package=<name>` metadata marker so matrix jobs and `publish-any-channel: true` never cross-match.
+
+---
+
+## 5. Sync Published Release Notes (`mode: notes-sync`, `cutver >= v2.4.0`)
+
+Update an already-published GitHub Release when `.github/releases/<tag>.md` is edited on `main`, without rewriting Git tags or history:
+
+```yaml
+on:
+  push:
+    branches: [main]
+    paths: [".github/releases/*.md"]
+
+jobs:
+  notes-sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 0 }
+      - uses: cutver/setup@v1
+        with: { plugins: true }
+      - uses: cutver/release-pr@v1
+        with:
+          mode: notes-sync
+          token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+When `tag` is omitted, the action detects modified release-note files for existing local tags in `HEAD` and exits `noop` if none match. Pass `tag`, `notes-file`, or `notes-sync-plugin` to target one release explicitly.
+
+---
+
+## 6. Dry-Run Rehearsal
+
+Pass `dry-run: true` to simulate `prepare`, `publish`, or `notes-sync` without pushing branches, creating PRs, mutating remote releases, or tagging.
 
 ---
 

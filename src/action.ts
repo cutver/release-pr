@@ -1,17 +1,22 @@
-// Action orchestration facade: routes `auto`, `prepare` (Phase A), and `publish` (Phase B).
+// Action orchestration facade: routes `auto`, `prepare`, `promote`, `publish`, and `notes-sync`.
 
 import path from "node:path";
 
 import { assertMinCutverVersion, createCutverDriver } from "#cutver";
 import * as gha from "#gha";
 import { createGitHubClient } from "#github";
+import { runNotesSync } from "#notes-sync";
 import { runPhaseA } from "#phase-a";
 import { findMergedReleasePr, resolveHeadCommit, runPhaseB } from "#phase-b";
 import type { ActionMode, ActionOutcome, CutverDriver, EnvMap, GitHubClient } from "#types";
 
-const VALID_MODES = new Set<string>(["auto", "prepare", "promote", "publish"]);
+const VALID_MODES = new Set<string>(["auto", "prepare", "promote", "publish", "notes-sync"]);
 const CHANNEL_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
+const PACKAGE_NAME_PATTERN = /^[a-zA-Z0-9@._/-]+$/;
 const MIN_PROMOTE_CUTVER_VERSION = "2.3.0";
+const MIN_PACKAGE_CUTVER_VERSION = "2.4.0";
+const MIN_NOTES_SYNC_CUTVER_VERSION = "2.4.0";
+const MIN_VERIFY_GATES_CUTVER_VERSION = "2.5.0-rc.1";
 
 export function validateChannel(channel: string): void {
   if (!channel || channel === "stable") return;
@@ -21,10 +26,21 @@ export function validateChannel(channel: string): void {
   );
 }
 
+export function validatePackageName(packageName: string): void {
+  if (!packageName) return;
+  const hasInvalidSegments = packageName.startsWith("/") || packageName.endsWith("/") || packageName.includes("..");
+  if (!PACKAGE_NAME_PATTERN.test(packageName) || hasInvalidSegments) {
+    throw new Error(
+      `Invalid package '${packageName}': expected a package identifier using letters, digits, '@', '.', '_', '/', or '-' without '..' or leading/trailing '/'`,
+    );
+  }
+}
+
 interface ActionConfig {
   readonly mode: ActionMode;
   readonly root: string;
   readonly baseBranch: string;
+  readonly packageName: string;
   readonly channel: string;
   readonly bump: string;
   readonly branchPrefix: string;
@@ -36,6 +52,10 @@ interface ActionConfig {
   readonly seedReleaseNotes: boolean;
   readonly skipPreflight: readonly string[];
   readonly requireGates: readonly string[];
+  readonly verifyGates: boolean;
+  readonly tag: string;
+  readonly notesFile: string;
+  readonly notesSyncPlugin: string;
   readonly cutverBin: string;
   readonly gitUserName: string;
   readonly gitUserEmail: string;
@@ -54,14 +74,17 @@ export interface ActionPorts {
 function readActionConfig(env: EnvMap): ActionConfig {
   const mode = gha.getInput("mode", "auto", env);
   if (!VALID_MODES.has(mode)) {
-    throw new Error(`Invalid mode '${mode}': expected 'auto', 'prepare', 'promote', or 'publish'`);
+    throw new Error(`Invalid mode '${mode}': expected 'auto', 'prepare', 'promote', 'publish', or 'notes-sync'`);
   }
   const channel = gha.getInput("channel", "", env);
   validateChannel(channel);
+  const packageName = gha.getInput("package", "", env);
+  validatePackageName(packageName);
   return {
     mode: mode as ActionMode,
     root: path.resolve(gha.getInput("working-directory", ".", env)),
     baseBranch: gha.getInput("base-branch", "", env) || env.GITHUB_REF_NAME || "main",
+    packageName,
     channel,
     bump: gha.getInput("bump", "auto", env),
     branchPrefix: gha.getInput("branch-prefix", "cutver/release", env),
@@ -73,6 +96,10 @@ function readActionConfig(env: EnvMap): ActionConfig {
     seedReleaseNotes: gha.getBoolInput("seed-release-notes", true, env),
     skipPreflight: gha.getCsvInput("skip-preflight", env),
     requireGates: gha.getCsvInput("require-gate", env),
+    verifyGates: gha.getBoolInput("verify-gates", false, env),
+    tag: gha.getInput("tag", "", env),
+    notesFile: gha.getInput("notes-file", "", env),
+    notesSyncPlugin: gha.getInput("notes-sync-plugin", "", env),
     cutverBin: gha.getInput("cutver-bin", "cutver", env),
     gitUserName: gha.getInput("git-user-name", "cutver-release[bot]", env),
     gitUserEmail: gha.getInput("git-user-email", "cutver-release[bot]@users.noreply.github.com", env),
@@ -83,22 +110,46 @@ function readActionConfig(env: EnvMap): ActionConfig {
   };
 }
 
-function formatStepSummary(outcome: ActionOutcome): string {
+function assertRequiredVersions(config: ActionConfig, cutver: CutverDriver): void {
+  const needsCheck =
+    config.mode === "promote" ||
+    config.mode === "notes-sync" ||
+    Boolean(config.packageName) ||
+    config.verifyGates;
+  if (!needsCheck || typeof cutver.version !== "function") return;
+
+  const detected = cutver.version();
+  if (config.mode === "promote") {
+    assertMinCutverVersion(detected, MIN_PROMOTE_CUTVER_VERSION, "mode: promote");
+  }
+  if (config.packageName) {
+    assertMinCutverVersion(detected, MIN_PACKAGE_CUTVER_VERSION, "package");
+  }
+  if (config.mode === "notes-sync") {
+    assertMinCutverVersion(detected, MIN_NOTES_SYNC_CUTVER_VERSION, "mode: notes-sync");
+  }
+  if (config.verifyGates) {
+    assertMinCutverVersion(detected, MIN_VERIFY_GATES_CUTVER_VERSION, "verify-gates");
+  }
+}
+
+function formatStepSummary(outcome: ActionOutcome, packageName: string): string {
   const cell = (value: string): string => (value ? `\`${value}\`` : "-");
   const prCell = outcome.prNumber
     ? outcome.prUrl
       ? `[#${outcome.prNumber}](${outcome.prUrl})`
       : `#${outcome.prNumber}`
     : "-";
-  const rows: readonly [string, string][] = [
-    ["Phase", `\`${outcome.phase}\``],
+  const rows: [string, string][] = [["Phase", `\`${outcome.phase}\``]];
+  if (packageName) rows.push(["Package", cell(packageName)]);
+  rows.push(
     ["Version", cell(outcome.version)],
     ["Tag", cell(outcome.tag)],
     ["Branch", cell(outcome.prBranch)],
     ["PR", prCell],
     ["Commit", cell(outcome.commit)],
     ["Released", `\`${outcome.released ? "true" : "false"}\``],
-  ];
+  );
   return [
     "### Cutver Release PR",
     "",
@@ -126,11 +177,24 @@ async function resolveOutcome(
   github: GitHubClient,
   headSha: string,
 ): Promise<ActionOutcome> {
+  if (config.mode === "notes-sync") {
+    return runNotesSync({
+      root: config.root,
+      tag: config.tag,
+      notesFile: config.notesFile,
+      plugin: config.notesSyncPlugin,
+      dryRun: config.dryRun,
+      cutver,
+      log: gha,
+    });
+  }
+
   if (config.mode === "publish" || config.mode === "auto") {
     const merged = await findMergedReleasePr({
       github,
       commitSha: headSha,
       baseBranch: config.baseBranch,
+      packageName: config.packageName,
       branchPrefix: config.branchPrefix,
       channel: config.channel,
       label: config.label,
@@ -142,7 +206,9 @@ async function resolveOutcome(
         commitSha: headSha,
         mergedPr: merged.pr,
         marker: merged.marker,
+        packageName: config.packageName,
         requireGates: config.requireGates,
+        verifyGates: config.verifyGates,
         gitUserName: config.gitUserName,
         gitUserEmail: config.gitUserEmail,
         dryRun: config.dryRun,
@@ -172,6 +238,7 @@ async function resolveOutcome(
   return runPhaseA({
     root: config.root,
     baseBranch: config.baseBranch,
+    packageName: config.packageName,
     channel: isPromote ? config.channel || "stable" : config.channel,
     promote: isPromote,
     bump: config.bump,
@@ -193,15 +260,13 @@ async function resolveOutcome(
 export async function runAction(env: EnvMap = process.env, ports: ActionPorts = {}): Promise<ActionOutcome> {
   const config = readActionConfig(env);
   const cutver = ports.cutver ?? createCutverDriver({ binary: config.cutverBin, root: config.root });
-  if (config.mode === "promote" && typeof cutver.version === "function") {
-    assertMinCutverVersion(cutver.version(), MIN_PROMOTE_CUTVER_VERSION, "mode: promote");
-  }
+  assertRequiredVersions(config, cutver);
   const github =
     ports.github ??
     createGitHubClient({ token: config.token, repository: config.repository, apiUrl: config.apiUrl });
   const headSha = ports.headSha ?? resolveHeadCommit(config.root);
   const outcome = await resolveOutcome(config, cutver, github, headSha);
-  gha.appendStepSummary(formatStepSummary(outcome), env);
+  gha.appendStepSummary(formatStepSummary(outcome, config.packageName), env);
   exportOutcome(outcome, env);
   return outcome;
 }
