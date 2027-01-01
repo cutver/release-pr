@@ -1,3 +1,12 @@
+## v1.4.0 — 2027-01-01
+
+### ✨ Features
+- **action**: support --package, notes-sync, and gate verify in [#22](https://github.com/cutver/release-pr/pull/22) ([6d62582](https://github.com/cutver/release-pr/commit/6d62582e87ca71bf2d62a0b863cc32d59894775a)) by @Row0902
+
+### 👥 Contributors
+@Row0902
+
+[Compare v1.3.0...v1.4.0](https://github.com/cutver/release-pr/compare/v1.3.0...v1.4.0)
 ## v1.3.0 — 2026-12-30
 
 ### ✨ Features
